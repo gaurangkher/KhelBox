@@ -6,6 +6,8 @@ on:
     paths:
       - 'android/**'
       - 'desktop/**'
+      - 'games/**'
+      - 'scripts/**'
       - 'ios/**'
       - 'tvos/**'
       - 'web/**'
@@ -28,7 +30,7 @@ jobs:
 
       - name: Generate and test shared game assets
         run: |
-          python3 web/build.py
+          npm run build
           npm test
 
       - name: Stage the standalone PWA
@@ -67,9 +69,6 @@ jobs:
           node-version: '24'
           cache: npm
           cache-dependency-path: desktop/package-lock.json
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.13'
       - run: npm ci --prefix desktop
       - run: npm --prefix desktop run ${{ matrix.script }}
       - name: Check mouse play and simulated camera inference
@@ -104,8 +103,11 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
       - name: Generate shared game assets
-        run: python3 web/build.py
+        run: npm run build
 
       - name: Build debug APK
         working-directory: android
@@ -140,9 +142,11 @@ jobs:
             sdk: appletvsimulator
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
       - name: Generate shared game assets
-        if: matrix.platform == 'iOS'
-        run: python3 web/build.py
+        run: npm run build
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -164,6 +168,10 @@ jobs:
           plutil -lint "$app/Info.plist"
           if [[ "$PLATFORM" == iOS ]]; then
             cmp ../web/index.html "$app/index.html"
+          else
+            cmp arcade.js "$app/arcade.js"
+            swiftc Arcade.swift ../tests/ArcadeSmoke.swift -o build/arcade-smoke
+            build/arcade-smoke "$app/arcade.js"
           fi
           # Preserve executable permissions inside the downloaded .app bundle.
           ditto -c -k --keepParent "$app" "KhelBox-$PLATFORM-simulator.zip"

@@ -1,6 +1,17 @@
-# KhelBox 0.1 — OnePlus 6 motion arcade
+# KhelBox motion arcade
 
-An original, local-first motion gaming prototype. The phone runs native AI tracking and hosts a small game receiver; the display never receives camera images. First game: Star Garden (reach toward glowing seeds).
+An original, local-first motion gaming prototype. The phone runs native AI tracking and hosts a small game receiver; the display never receives camera images. Choose Star Garden to collect glowing seeds or Meteor Catch to intercept falling meteors.
+
+## Make a game
+
+Write one JavaScript file for web, macOS, Windows, Android, iPhone and Apple TV. KhelBox handles input, calibration, timing, drawing and game selection. From the project root with Node 22 or newer, run
+
+```sh
+npm run create-game -- firefly-hop
+npm run dev
+```
+
+Open [the local preview](http://127.0.0.1:8080/), choose **Firefly Hop** and select **Touch / mouse**. Edit `games/firefly-hop.js` and refresh. Run `npm run build` and `npm test` to package and check your changes. See the [game author guide](GAMES.md) for examples and the full API.
 
 ## Download a build
 
@@ -17,7 +28,7 @@ Open [GitHub Actions](https://github.com/gaurangkher/KhelBox/actions), select **
 
 The iOS and tvOS builds are for simulators only. To run on physical devices, use the [iPhone setup](CROSS-PLATFORM.md) or [Apple TV setup](#tv) with your signing team.
 
-The [workflow](.github/workflows/build.yml) runs on pushes to any branch that change platform files, tests, `package.json`, or the workflow itself. Once the workflow is on the default branch, you can also choose **Run workflow** and select a branch.
+The [workflow](.github/workflows/build.yml) runs on pushes to any branch that change games, build scripts, platform files, tests, `package.json`, or the workflow itself. Once the workflow is on the default branch, you can also choose **Run workflow** and select a branch.
 
 ## Desktop play and builds
 
@@ -25,7 +36,7 @@ Choose **Touch / mouse** and hover over a glowing seed to score. For motion play
 
 These are development builds. The Mac app is ad hoc signed and has no Apple notarization. The Windows EXE is unsigned. Your operating system may warn when opening a downloaded copy.
 
-To build from the repo root, use Node 24, Python 3 and an internet connection for dependencies and the initial model download. Run `npm ci --prefix desktop` once, then choose the command for your platform.
+To build from the repo root, use Node 24 and an internet connection for dependencies and the initial model download. Run `npm ci --prefix desktop` once, then choose the command for your platform.
 
 | Platform | Build command | Local output |
 | --- | --- | --- |
@@ -35,7 +46,7 @@ To build from the repo root, use Node 24, Python 3 and an internet connection fo
 The desktop jobs run `desktop/smoke.mjs` against each packaged app before upload. The test collects a seed with the mouse, runs pose inference with a simulated camera and stops the camera.
 
 ## Quick preview (no phone required)
-From the project root, run `python3 demo.py` and open http://127.0.0.1:8080/ on the same computer. Click **Try mouse demo**, then hover over seeds. This verifies gameplay, not pose detection. Run `npm test` (Node 22+) for deterministic engine tests.
+From the project root, run `python3 demo.py` and open http://127.0.0.1:8080/ on the same computer. Choose **Touch / mouse**, then hover over seeds. This verifies gameplay, not pose detection. Run `npm test` (Node 22+) for deterministic engine tests.
 
 ## Install the Android motion hub
 1. On the OnePlus 6, confirm Android 9 or newer (Settings → About phone). Enable developer options and USB debugging, then connect to a Mac/PC using a data-capable cable.
@@ -47,15 +58,22 @@ From the project root, run `python3 demo.py` and open http://127.0.0.1:8080/ on 
 
 ## TV
 - Easiest: Open the game URL in Chrome on a Mac/PC connected to the TV by HDMI. Alternatively use AirPlay screen mirroring from the Mac to Apple TV (may add latency). Many smart TVs support browsers; Apple TV itself has no general-purpose browser.
-- Native Apple TV prototype: On Mac with recent Xcode and tvOS SDK, install XcodeGen (`brew install xcodegen`), then `cd tvos && xcodegen generate && open KhelBoxTV.xcodeproj`. Select your signing team and a unique bundle ID if needed. Pair the Apple TV with Xcode via Devices and Simulators and run on it. Enter the complete phone session address (including the session key) in the Apple TV app using the remote or Apple TV keyboard. Allow local network access when prompted. This receiver implements the same calibration and seed game natively; no mirroring required. Manual pairing in this milestone. Requires Apple signing/provisioning and compatible tvOS.
+- Native Apple TV prototype: On Mac with recent Xcode and tvOS SDK, install XcodeGen (`brew install xcodegen`), then `cd tvos && xcodegen generate && open KhelBoxTV.xcodeproj`. Select your signing team and a unique bundle ID if needed. Pair the Apple TV with Xcode via Devices and Simulators and run on it. Enter the complete phone session address (including the session key) in the Apple TV app using the remote or Apple TV keyboard. Allow local network access when prompted. Select **Next game** between rounds. The receiver runs the shared game code locally and draws it with SwiftUI. Manual pairing in this milestone. Requires Apple signing/provisioning and compatible tvOS.
 - Keep the phone app foregrounded and display on same local network. Stop hub when done.
 
-## Play
-Stretch both arms horizontally and select **Calibrate arms**; the receiver accepts an extended arm pose with visible shoulders/wrists. Play starts a 45-second round. Reach with either hand and hold the seed for ~120 ms to score ten points. No need to jump. Tracking loss pauses the clock; step back into view to resume. Recalibrate if changing players or camera position. For children use a clear space and stable phone stand.
+## Play solo or with a second player
+
+Choose a game and start the camera or connect to a phone hub. Select **Calibrate arms** (**Calibrate** on Apple TV) and extend both arms horizontally with shoulders and wrists visible.
+
+- **Solo** — Select **Play** as soon as one player is ready. Touch and mouse also play solo without a camera.
+- **Two players** — Stand side by side with room to stretch. Each person can calibrate separately while both stay in view. Select **Play together** once both are ready. P1 plays on the left in mint and P2 on the right in orange. Each player gets the same sequence of targets, an independent score and a shared timer. The higher score wins.
+- **Changing players** — Stay on your calibrated side. Scores follow positions, so swapping sides swaps controls. If one person steps out, the other can keep playing. The clock pauses when neither player is tracked. Reset or end the round and recalibrate to change between one and two players.
+
+In Star Garden, hold either hand over a seed for 120 ms to earn ten points. In Meteor Catch, touch falling meteors to earn five points each.
 
 ## Performance and privacy
-- Snapdragon 845: begin with single-player MediaPipe Lite on CPU, 640×480 camera analysis target, latest-frame backpressure. Actual FPS/latency is unmeasured on this hardware.
-- Receiver draws independently of tracking. HTTP polling uses a lightweight JSON message at up to ~20 Hz before request overhead. Only one current frame is retained. Up to 33 normalized landmarks with confidence, FPS, and age are sent; no camera files/streams are transmitted. No accounts, telemetry, microphone, or cloud inference. The session URL has a random token regenerated on each Start; HTTP is plaintext and not intended for public/untrusted networks. Do not port-forward the hub.
+- Snapdragon 845: MediaPipe Lite detects up to two poses on CPU, 640×480 camera analysis target, latest-frame backpressure. Actual FPS/latency is unmeasured on this hardware.
+- Receiver draws independently of tracking. HTTP polling uses a lightweight JSON message at up to ~20 Hz before request overhead. Only one current frame is retained. The hub sends up to 33 landmarks per person with confidence, FPS and frame age. Version 1 keeps `points` for the first body and adds optional `secondPoints` for the other. The phone never sends camera frames. No accounts, telemetry, microphone, or cloud inference. The session URL has a random token regenerated on each Start; HTTP is plaintext and not intended for public/untrusted networks. Do not port-forward the hub.
 - The [build checks](TEST-RESULTS.md) cover compilation and packaging. Camera tracking and TV pairing still need device testing. Gradle fetches the third-party tracking model and dependencies at build time. See the [official MediaPipe sample](https://github.com/google-ai-edge/mediapipe-samples/tree/main/examples/pose_landmarker/android).
 - Do not leave an aged phone charging unattended if it is swelling, overheating or damaged.
 
@@ -67,13 +85,16 @@ Stretch both arms horizontally and select **Calibrate arms**; the receiver accep
 - Verify Apple TV pairing, scoring, remote focus and reconnect on the actual hardware.
 
 ## Layout
+- games/ — portable game definitions
+- scripts/ — starter command, preview and package generator
+- web/ — game engine, controller adapters and shared UI
 - android/ — Kotlin/CameraX/MediaPipe, LAN HTTP server + web assets
 - tvos/ — SwiftUI native receiver source and XcodeGen spec
 - tests/ — game engine tests
 - demo.py — mouse-mode local browser preview
 
 ## Next milestone
-Measure camera/AI/display latency on device; refine camera geometry and reach bounds; add a GPU option if stable; introduce gesture menus and a second game; then investigate multi-player models.
+Measure camera/AI/display latency on device; refine camera geometry and reach bounds; add a GPU option if stable; test two-person tracking on older phones.
 
 ## Cross-platform release 0.2
 

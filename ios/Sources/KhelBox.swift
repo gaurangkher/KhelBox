@@ -16,7 +16,8 @@ struct Pose: Codable {
     let inferenceMs: Int
     var ageMs: Int
     let points: [Joint]
-    static let empty = Pose(version: 1, seq: 0, fps: 0, inferenceMs: 0, ageMs: 999999, points: [])
+    let secondPoints: [Joint]?
+    static let empty = Pose(version: 1, seq: 0, fps: 0, inferenceMs: 0, ageMs: 999999, points: [], secondPoints: nil)
 }
 final class PoseStore {
     private let lock = NSLock()
@@ -82,29 +83,33 @@ final class CameraTracker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         guard session != nil, let buffer = CMSampleBufferGetImageBuffer(sample) else { return }
         let now = ProcessInfo.processInfo.systemUptime
         if last > 0 && now - last < 0.05 { return }
-        var points: [Joint] = []
+        var players: [[Joint]] = []
         do {
             try VNImageRequestHandler(cvPixelBuffer: buffer, orientation: .up, options: [:]).perform([request])
-            if let body = request.results?.first,
-               let recognized = try? body.recognizedPoints(.all) {
+            for body in request.results ?? [] {
+                guard let recognized = try? body.recognizedPoints(.all) else { continue }
                 // Vision uses bottom-left coordinates. Convert to top-left and MediaPipe-compatible indices.
                 let map: [(Int, VNHumanBodyPoseObservation.JointName)] = [
                     (0,.nose),(11,.leftShoulder),(12,.rightShoulder),(13,.leftElbow),(14,.rightElbow),
                     (15,.leftWrist),(16,.rightWrist),(23,.leftHip),(24,.rightHip),
                     (25,.leftKnee),(26,.rightKnee),(27,.leftAnkle),(28,.rightAnkle)
                 ]
-                points = Array(repeating: .missing, count: 33)
+                var points = Array(repeating: Joint.missing, count: 33)
                 for (i,key) in map {
                     if let j = recognized[key] {
                         points[i] = Joint(x: Double(j.location.x), y: 1 - Double(j.location.y), confidence: Double(j.confidence))
                     }
                 }
+                players.append(points)
+                if players.count == 2 { break }
             }
-        } catch { points = [] }
+            players.sort { $0[11].x + $0[12].x < $1[11].x + $1[12].x }
+        } catch { players = [] }
         let end = ProcessInfo.processInfo.systemUptime
         if last > 0 { let current = 1 / max(now-last,0.001); fps = fps == 0 ? current : fps*0.85 + current*0.15 }
         last = now; seq += 1
-        let pose = Pose(version: 1, seq: seq, fps: fps, inferenceMs: Int((end-now)*1000), ageMs: 0, points: points)
+        let pose = Pose(version: 1, seq: seq, fps: fps, inferenceMs: Int((end-now)*1000), ageMs: 0,
+                        points: players.first ?? [], secondPoints: players.count == 2 ? players[1] : nil)
         store.set(pose); onFrame?(pose)
     }
 }

@@ -9,6 +9,9 @@ targets:
     platform: tvOS
     sources:
       - KhelBoxTV.swift
+      - Arcade.swift
+      - path: arcade.js
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.khelbox.tv

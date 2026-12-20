@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFile, cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 
-execFileSync(process.platform === 'win32' ? 'python' : 'python3', ['-X', 'utf8', '../web/build.py'], { stdio: 'inherit' });
+execFileSync(process.execPath, ['../scripts/build.mjs'], { stdio: 'inherit' });
 
 const game = 'build/game';
 const vision = 'node_modules/@mediapipe/tasks-vision';

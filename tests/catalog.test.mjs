@@ -1,0 +1,54 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {cpSync, mkdtempSync, readFileSync, mkdirSync, rmSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import vm from 'node:vm';
+import {build, bundleGame, validate} from '../scripts/build.mjs';
+
+const root = new URL('../', import.meta.url);
+const read = name => readFileSync(new URL(name, root), 'utf8').replaceAll('\r\n', '\n');
+
+test('every checked-in platform package matches the current game sources', () => {
+  for (const [path, expected] of Object.entries(build())) {
+    assert.ok(read(path) === expected, `Run npm run build to refresh ${path}`);
+  }
+});
+
+test('starter command creates a playable game in every package and never overwrites a file', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'khelbox-'));
+  t.after(() => rmSync(cwd, {force: true, recursive: true}));
+  for (const dir of ['scripts', 'web']) cpSync(new URL(dir, root), join(cwd, dir), {recursive: true});
+  for (const dir of ['games', 'ios/Resources', 'android/app/src/main/assets/arcade', 'tvos']) {
+    mkdirSync(join(cwd, dir), {recursive: true});
+  }
+  const run = (...args) => execFileSync(process.execPath, args, {cwd, stdio: 'pipe'});
+  const create = id => run('scripts/create-game.mjs', id);
+  assert.throws(() => create('../other'), /lowercase/);
+  create('test-light');
+  assert.throws(() => create('test-light'), /already exists/);
+  run('scripts/build.mjs');
+  const bundle = readFileSync(join(cwd, 'tvos/arcade.js'), 'utf8');
+  for (const path of ['web/index.html', 'ios/Resources/index.html',
+    'android/app/src/main/assets/arcade/index.html', 'android/app/src/main/assets/arcade/touch.html']) {
+    assert.ok(readFileSync(join(cwd, path), 'utf8').includes(bundle), path);
+  }
+  const context = vm.createContext({});
+  vm.runInContext(bundle, context);
+  const {arcade} = context;
+  assert.equal(arcade.catalog[0].title, 'Test Light');
+  const target = arcade.start('test-light').shapes[0];
+  assert.equal(arcade.tick(.1, [target], 1).score, 1);
+});
+
+test('build reports invalid games before packaging', () => {
+  const starter = read('scripts/starter.js');
+  const check = source => validate(read('web/engine.js').replace(/^export /gm, '') +
+    '\nvar arcade = createArcade([' + bundleGame('broken', source) + ']);');
+  assert.throws(() => check(starter.replace('duration: 30', 'duration: -1')), /broken.js:.*seconds/);
+  assert.throws(() => check(starter.replace("'circle'", "'unsupported'")), /broken.js: Invalid shape/);
+  assert.throws(() => check(starter.replace('if (hits', 'document.body; if (hits')), /broken.js: document/);
+  assert.throws(() => check(starter.replace('draw({light})', 'finish() { return 1; }, draw({light})')), /finish message/);
+  assert.throws(() => bundleGame('Bad ID', starter), /filename/);
+});

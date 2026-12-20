@@ -5,7 +5,7 @@ struct Joint: Decodable {
     let x: Double
     let y: Double
     let confidence: Double
-    var valid: Bool { x.isFinite && y.isFinite && confidence >= 0.55 }
+    var sample: [String: Double] { ["x": x, "y": y, "confidence": confidence] }
 }
 struct PoseFrame: Decodable {
     let version: Int
@@ -14,105 +14,153 @@ struct PoseFrame: Decodable {
     let inferenceMs: Int64
     let ageMs: Int64
     let points: [Joint]
-}
-struct Bounds {
-    let left: Double, right: Double, top: Double, bottom: Double
-    static func estimate(_ p: [Joint]) -> Bounds? {
-        guard p.count >= 33 else { return nil }
-        let a = p[11], b = p[12], l = p[15], r = p[16]
-        let span = abs(l.x-r.x), shoulder = abs(a.x-b.x)
-        guard [a,b,l,r].allSatisfy({ $0.valid }), shoulder > 0.04, span > 0.25,
-              span > 1.65*shoulder, abs(l.y-r.y) < 0.18 else { return nil }
-        let x = (l.x+r.x)/2, y = (a.y+b.y)/2
-        return Bounds(left:x-span*0.57, right:x+span*0.57, top:y-span*0.48, bottom:y+span*0.58)
-    }
-    func hands(_ p:[Joint]) -> [CGPoint] {
-        guard p.count >= 33 else { return [] }
-        return [p[15],p[16]].filter{$0.valid}.map {
-            CGPoint(x: min(1,max(0,($0.x-left)/(right-left))), y:min(1,max(0,($0.y-top)/(bottom-top))))
-        }
-    }
+    let secondPoints: [Joint]?
 }
 
 @main struct KhelBoxTV: App {
-    var body: some Scene { WindowGroup { GardenView() } }
+    var body: some Scene { WindowGroup { ArcadeView() } }
 }
-struct GardenView: View {
+struct ArcadeView: View {
     @AppStorage("hubAddress") private var address = ""
     @State private var endpoint: URL?
     @State private var frame: PoseFrame?
     @State private var received = Date.distantPast
-    @State private var bounds: Bounds?
+    @State private var lanes: [[CGPoint]] = []
     @State private var calibrating = false
-    @State private var playing = false
-    @State private var remaining = 45.0
-    @State private var score = 0
-    @State private var held = 0.0
-    @State private var latched = false
-    @State private var target = CGPoint(x:0.5,y:0.5)
-    @State private var status = "Enter the address displayed on your OnePlus."
+    @StateObject private var arcade = Arcade()
+    @State private var selection = 0
+    @State private var aspect = 16.0 / 9
+    private var playing: Bool { arcade.round?.playing == true }
+    @State private var status = "Enter the address displayed on your phone."
     @State private var lastTick = Date()
     private let timer = Timer.publish(every: 1/30.0, on: .main, in: .common).autoconnect()
-    private var tracking: Bool { guard let f = frame else { return false }; return f.ageMs < 800 && Date().timeIntervalSince(received) < 0.8 && f.points.count >= 33 }
-    private var hands: [CGPoint] { guard tracking, let p = frame?.points else { return [] }; return bounds?.hands(p) ?? [] }
+    private var fresh: Bool {
+        guard let frame else { return false }
+        return Double(frame.ageMs) + Date().timeIntervalSince(received) * 1000 < 800
+    }
+    private var tracking: Bool { fresh && lanes.contains { !$0.isEmpty } }
+    private var duo: Bool { lanes.count == 2 }
+
+    private func clearPlayers() {
+        arcade.clearPlayers()
+        arcade.reset()
+        lanes = []
+        calibrating = false
+    }
+
+    private func accept(_ pose: PoseFrame) {
+        frame = pose
+        received = Date()
+        guard fresh else { return }
+        lanes = arcade.observe(pose.points.map(\.sample), (pose.secondPoints ?? []).map(\.sample), learning: calibrating)
+        if duo {
+            status = "P1 on the left · P2 on the right. Stay on your sides."
+        } else if !lanes.isEmpty {
+            status = calibrating ? "Ready for solo play. A second player can join by stretching both arms out." : "Ready to play."
+        } else {
+            status = calibrating ? "Stretch both arms horizontally and hold." : "Stand alone or side by side and calibrate."
+        }
+    }
+
     private func connect() {
         let raw = address.trimmingCharacters(in:.whitespacesAndNewlines)
         guard var u = URLComponents(string:raw), u.scheme == "http", u.host != nil, u.port == 8765, u.path.split(separator:"/").count == 1,
               u.user == nil, u.password == nil, u.query == nil, u.fragment == nil else { status = "Use the complete http:// address from the phone."; return }
         if !u.path.hasSuffix("/") { u.path += "/" }
         endpoint = u.url?.appendingPathComponent("pose")
-        bounds=nil;frame=nil;playing=false;status="Connecting…"
+        clearPlayers();frame=nil;status="Connecting…"
     }
-    private func spawn() -> CGPoint { CGPoint(x:Double.random(in:0.14...0.86),y:Double.random(in:0.17...0.83)) }
-    private func begin() { score=0; remaining=45; held=0;latched=false;target=spawn();lastTick=Date();playing=true }
-    private func tick(_ now:Date) {
-        let dt=min(0.15,max(0,now.timeIntervalSince(lastTick))); lastTick=now
-        if calibrating, tracking, let p=frame?.points, let b=Bounds.estimate(p) { bounds=b;calibrating=false;status="Calibrated. Ready to play." }
+    private func tick(_ now: Date) {
+        let dt = now.timeIntervalSince(lastTick)
+        lastTick = now
         guard playing, tracking else { return }
-        remaining=max(0,remaining-dt)
-        if remaining==0 { playing=false;return }
-        let hit=hands.contains{ hypot(($0.x-target.x)*16/9,$0.y-target.y)<0.085 }
-        if !hit { latched=false;held=0 }
-        if hit && !latched { held+=dt }
-        if held>=0.12 {
-            score+=10;held=0;latched=true
-            var next=spawn()
-            for _ in 0..<12 { if hypot(next.x-target.x,next.y-target.y)>=0.23 { break }; next=spawn() }
-            target=next
+        arcade.tick(seconds: dt, hands: lanes[0], aspect: aspect / Double(lanes.count),
+                    second: duo ? lanes[1] : [])
+    }
+
+    private func board(_ shapes: [GameShape], index: Int, color: Color) -> some View {
+        GeometryReader { g in
+            GameCanvas(shapes: shapes)
+            if tracking && lanes.indices.contains(index) {
+                ForEach(Array(lanes[index].enumerated()), id: \.offset) { item in
+                    Circle().fill(color.opacity(0.6)).overlay(Circle().stroke(color, lineWidth: 3))
+                        .frame(width: g.size.height * 0.07)
+                        .position(x: item.element.x * g.size.width, y: item.element.y * g.size.height)
+                }
+                if playing && lanes[index].isEmpty {
+                    Text("Step into view").foregroundStyle(color).padding()
+                }
+            }
+        }.clipped()
+    }
+
+    var body: some View {
+        if arcade.games.isEmpty {
+            Text("Could not load the bundled games.")
+        } else {
+            receiver(arcade.games[selection])
         }
     }
-    var body: some View {
+
+    private func receiver(_ game: Game) -> some View {
         VStack(alignment:.leading,spacing:18) {
             HStack {
-                VStack(alignment:.leading){Text("KhelBox").font(.title3).foregroundStyle(.mint);Text("Star Garden").font(.largeTitle.bold())}
+                VStack(alignment:.leading){Text("KhelBox").font(.title3).foregroundStyle(.mint);Text(game.title).font(.largeTitle.bold())}
                 Spacer()
-                Text("Score  \(score)").font(.title2.bold())
-                Text("Time  \(Int(ceil(remaining)))").font(.title2.monospacedDigit())
+                if duo {
+                    Text("P1 · Left  \(arcade.round?.score ?? 0)").foregroundStyle(.mint)
+                    Text("P2 · Right  \(arcade.round?.second?.score ?? 0)").foregroundStyle(.orange)
+                } else {
+                    Text("Score  \(arcade.round?.score ?? 0)").font(.title2.bold())
+                }
+                Text("Time  \(Int(ceil(arcade.round?.remaining ?? game.duration)))").font(.title2.monospacedDigit())
             }
             ZStack {
-                RoundedRectangle(cornerRadius:30).fill(LinearGradient(colors:[Color(red:0.08,green:0.28,blue:0.22),Color(red:0.03,green:0.13,blue:0.17)],startPoint:.topLeading,endPoint:.bottomTrailing))
+                RoundedRectangle(cornerRadius:30).fill(LinearGradient(colors:game.background.map { Color(hex: $0) },startPoint:.topLeading,endPoint:.bottomTrailing))
                 GeometryReader { g in
-                    if playing {
-                        Circle().fill(.yellow).frame(width:g.size.height*0.115).shadow(color:.yellow.opacity(0.8),radius:20).position(x:target.x*g.size.width,y:target.y*g.size.height)
-                        Circle().trim(from:0,to:min(1,held/0.12)).stroke(.white,lineWidth:5).frame(width:g.size.height*0.16).position(x:target.x*g.size.width,y:target.y*g.size.height)
+                    HStack(spacing: 0) {
+                        board(arcade.round?.shapes ?? [], index: 0, color: .mint)
+                        if duo {
+                            Color.white.opacity(0.4).frame(width: 2)
+                            board(arcade.round?.second?.shapes ?? [], index: 1, color: .orange)
+                        }
                     }
-                    ForEach(Array(hands.enumerated()),id:\.offset){ item in
-                        Circle().fill(.mint.opacity(0.5)).overlay(Circle().stroke(.white,lineWidth:3)).frame(width:g.size.height*0.07).position(x:item.element.x*g.size.width,y:item.element.y*g.size.height)
-                    }
+                    .onAppear { aspect = g.size.width / max(1, g.size.height) }
+                    .onChange(of: g.size) { size in aspect = size.width / max(1, size.height) }
                     if playing && !tracking { Text("Tracking paused — step into view").font(.title2).frame(maxWidth:.infinity,maxHeight:.infinity) }
                 }
                 if !playing {
                     VStack(spacing:16) {
-                        Text(remaining==0 ? "Garden complete! \(score/10) seeds" : "Reach for the glowing seeds").font(.title.bold())
+                        Text(arcade.failed ? "Game unavailable" : arcade.round?.message ?? game.instructions)
+                            .font(.title2.bold()).multilineTextAlignment(.center)
+                        if arcade.games.count > 1 {
+                            Button("Next game · " + arcade.games[(selection + 1) % arcade.games.count].title) {
+                                arcade.reset()
+                                selection = (selection + 1) % arcade.games.count
+                            }
+                        }
                         Text(status).font(.callout)
-                        if endpoint == nil || !tracking {
+                        if endpoint == nil || !fresh {
                             TextField("http://phone-ip:8765/session/",text:$address).frame(maxWidth:900)
                             Button("Connect",action:connect)
                         }
                         HStack {
-                            Button(calibrating ? "Stretch arms out" : "Calibrate"){calibrating=true;bounds=nil;status="Stretch both arms horizontally and hold."}.disabled(!tracking)
-                            Button("Play",action:begin).disabled(bounds==nil || !tracking)
-                            Button("Disconnect"){endpoint=nil;bounds=nil;frame=nil;status="Enter the phone address."}
+                            Button("Calibrate") {
+                                clearPlayers()
+                                calibrating = true
+                                status = "Stretch both arms horizontally and hold."
+                            }.disabled(!fresh)
+                            Button(duo ? "Play together" : "Play") {
+                                calibrating = false
+                                lastTick = Date()
+                                arcade.start(game, players: lanes.count)
+                            }.disabled(!tracking)
+                            Button("Disconnect") {
+                                clearPlayers()
+                                endpoint = nil
+                                frame = nil
+                                status = "Enter the phone address."
+                            }
                         }
                     }.padding(30)
                 }
@@ -120,7 +168,7 @@ struct GardenView: View {
             HStack {
                 Text(tracking ? String(format:"Tracking • %.1f FPS • %lld ms",frame?.fps ?? 0,frame?.inferenceMs ?? 0) : "Waiting for player")
                 Spacer()
-                if playing { Button("End round"){playing=false} }
+                if playing { Button("End round"){arcade.reset()} }
             }.font(.callout)
         }.padding(55)
         .task(id:endpoint) {
@@ -134,11 +182,49 @@ struct GardenView: View {
                     guard let http=res as? HTTPURLResponse,http.statusCode==200 else { throw URLError(.badServerResponse) }
                     let f=try JSONDecoder().decode(PoseFrame.self,from:data)
                     guard f.version==1 else { throw URLError(.cannotDecodeContentData) }
-                    if !Task.isCancelled { frame=f;received=Date();if !calibrating && bounds==nil {status="Connected. Step into the camera and calibrate."} }
+                    if !Task.isCancelled { accept(f) }
                 } catch { if !Task.isCancelled {frame=nil;status="Waiting for motion hub. Check Wi-Fi and the address."} }
                 try? await Task.sleep(nanoseconds:50_000_000)
             }
         }
         .onReceive(timer,perform:tick)
+    }
+}
+
+private extension Color {
+    init(hex: String) {
+        let rgb = Int(hex.dropFirst(), radix: 16) ?? 0
+        self.init(red: Double(rgb >> 16) / 255,
+                  green: Double((rgb >> 8) & 255) / 255,
+                  blue: Double(rgb & 255) / 255)
+    }
+}
+
+private struct GameCanvas: View {
+    let shapes: [GameShape]
+
+    var body: some View {
+        Canvas { context, size in
+            let h = size.height
+            for shape in shapes {
+                var layer = context
+                let color = Color(hex: shape.color)
+                if let glow = shape.glow { layer.addFilter(.shadow(color: color, radius: glow * h)) }
+                layer.translateBy(x: shape.x * size.width, y: shape.y * h)
+                layer.rotate(by: .radians(shape.rotation ?? 0))
+                let radius = (shape.radius ?? 0) * h
+                if shape.type == .ring {
+                    var arc = Path()
+                    arc.addArc(center: .zero, radius: radius, startAngle: .zero,
+                               endAngle: .degrees(360 * (shape.progress ?? 1)), clockwise: false)
+                    layer.stroke(arc, with: .color(color), lineWidth: h * 0.008)
+                } else {
+                    let width = shape.width.map { $0 * h } ?? 2 * radius
+                    let height = shape.height.map { $0 * h } ?? 2 * radius
+                    let rect = CGRect(x: -width/2, y: -height/2, width: width, height: height)
+                    layer.fill(Path(ellipseIn: rect), with: .color(color))
+                }
+            }
+        }
     }
 }

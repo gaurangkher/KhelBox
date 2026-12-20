@@ -20,10 +20,14 @@ try {
   await page.locator('#demo').click();
   const target = await page.evaluate(() => {
     const rect = document.querySelector('#canvas').getBoundingClientRect();
-    return { x: rect.left + round.target.x * rect.width, y: rect.top + round.target.y * rect.height };
+    return { x: rect.left + round.shapes[0].x * rect.width, y: rect.top + round.shapes[0].y * rect.height };
   });
   await page.mouse.move(target.x, target.y);
   await page.waitForFunction(() => document.querySelector('#score').textContent === '10');
+  await page.locator('#game').selectOption('meteor-catch');
+  assert.equal(await page.locator('#time').textContent(), '30');
+  await page.locator('#play').click();
+  await page.waitForFunction(() => round?.shapes.length > 1);
   await page.locator('#stop').click();
   await page.locator('#camera').click();
   await page.waitForFunction(() =>

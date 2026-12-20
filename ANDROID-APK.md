@@ -1,11 +1,11 @@
 # KhelBox Android 0.3 — build and install
 
-The Android edition now runs as an Android launcher app. It retains the existing native CameraX/MediaPipe motion hub and adds an embedded game screen using the same Star Garden UI as the browser and iPhone editions. No separate browser app is required.
+The Android edition now runs as an Android launcher app. It retains the existing native CameraX/MediaPipe motion hub and adds an embedded game screen using the same game picker and UI as the browser and iPhone editions. No separate browser app is required.
 
 ## Get an APK using GitHub Actions (no Android Studio)
 
 1. Open the repository's **Actions** tab and select **Build KhelBox artifacts**.
-2. Choose a run for your branch. Pushing Android or web changes triggers a new build. You can also select **Run workflow** once the workflow is on the default branch.
+2. Choose a run for your branch. Pushing game, Android or web changes triggers a new build. You can also select **Run workflow** once the workflow is on the default branch.
 3. After the **debug-apk** job succeeds, download the **KhelBox-Android-debug** artifact. Extract its ZIP to get `app-debug.apk`.
 4. Transfer the APK to your OnePlus 6 and open it with Files. Android may ask to allow installation from that app; permit it only for this install, then revoke the permission. Alternatively, use `adb install -r app-debug.apk` from a computer with Android platform-tools and authorized USB debugging.
 
@@ -26,7 +26,9 @@ Do not publish a debug APK as a production Play Store release. A production rele
 
 ## Play
 
-- **Play with touch (no camera)** — open Star Garden, select Touch / mouse, and touch/hold the glowing seeds. Works without Wi-Fi or camera permission once the app is installed.
+Motion games work with one or two players. For a match, stand side by side, extend both arms and select **Calibrate arms**. Select **Play together** when both players are ready. To play solo, calibrate alone and select **Play**. See [player setup](README.md#play-solo-or-with-a-second-player).
+
+- **Play with touch (no camera)** — choose a game and select Touch / mouse. In Star Garden, touch and hold the glowing seeds. Works without Wi-Fi or camera permission once the app is installed.
 - **Start motion hub → Play motion game on phone** — grant camera permission, position the phone so the camera sees your upper body, hold both arms sideways and select Calibrate arms. Press Play. Native Android pose inference feeds the embedded game receiver over loopback; Wi-Fi is not required for this local mode. Use the native Back to KhelBox button to return to the camera preview.
 - **TV play** — start the motion hub, then open the session URL on a TV-connected browser or the existing native Apple TV app. Same Wi-Fi and trusted LAN required. Use the camera preview and front/back camera toggle if needed.
 

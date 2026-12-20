@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {calibrate,hands,newRound,step} from '../web/engine.js';
+import {calibrate,hands} from '../web/engine.js';
 test('browser and iOS share identical packaged HTML',()=>{
  const web=readFileSync(new URL('../web/index.html',import.meta.url),'utf8');
  assert.equal(web,readFileSync(new URL('../ios/Resources/index.html',import.meta.url),'utf8'));
@@ -12,19 +12,15 @@ test('Vision mapped 33-slot pose can calibrate same as Android',()=>{
  for(const [i,x,y] of [[11,.4,.4],[12,.6,.4],[15,.15,.4],[16,.85,.4]]) p[i]={x,y,confidence:.99};
  const b=calibrate(p);assert.ok(b);assert.equal(hands(p,b).length,2);
 });
-test('portrait canvas collision accounts for aspect ratio',()=>{
- let s=newRound(()=>.5);const pos={x:s.target.x+.1,y:s.target.y};
- s=step(s,.14,[pos],()=>.9,.6);assert.equal(s.score,10);
- let wide=newRound(()=>.5);wide=step(wide,.14,[pos],()=>.9,16/9);assert.equal(wide.score,0);
-});
 import vm from 'node:vm';
 function harness(native=false,touchOnly=false,pathname="/"){
  const nodes=new Map();const callbacks=[];const commands=[];
- function el(id){if(!nodes.has(id))nodes.set(id,{id,hidden:false,disabled:false,textContent:'',value:'',style:{},classList:{add(){}},addEventListener(){},getBoundingClientRect(){return {left:0,top:0,width:800,height:450}},getContext(){const noop=()=>{};return new Proxy({createLinearGradient:()=>({addColorStop:noop})},{get:(t,k)=>t[k]||noop})}});return nodes.get(id)}
- const context=vm.createContext({document:{getElementById:el,body:el('body'),documentElement:{},addEventListener(){}},location:{pathname},navigator:{},window:native?{webkit:{messageHandlers:{khelbox:{postMessage:v=>commands.push(v)}}}}:{khelboxTouchOnly:touchOnly},performance:{now:()=>100},devicePixelRatio:1,requestAnimationFrame:f=>callbacks.push(f),cancelAnimationFrame(){},localStorage:{getItem(){return 0},setItem(){}},console});
- const engine=readFileSync(new URL('../web/engine.js',import.meta.url),'utf8').replaceAll('export ','');
- const app=readFileSync(new URL('../web/app.js',import.meta.url),'utf8');
- vm.runInContext(engine+'\n'+app,context);return {el,commands,context,render:t=>callbacks.shift()(t)};
+ function el(id){if(!nodes.has(id))nodes.set(id,{id,hidden:false,disabled:false,textContent:'',value:'',style:{},classList:{add(){}},options:[],add(option){this.options.push(option)},addEventListener(){},getBoundingClientRect(){return {left:0,top:0,width:800,height:450}},getContext(){const noop=()=>{};return new Proxy({createLinearGradient:()=>({addColorStop:noop})},{get:(t,k)=>t[k]||noop})}});return nodes.get(id)}
+ const storage=new Map();
+ const context=vm.createContext({Option:class {constructor(text,value){Object.assign(this,{text,value})}},document:{getElementById:el,body:el('body'),documentElement:{},addEventListener(){}},location:{pathname},navigator:{},window:native?{webkit:{messageHandlers:{khelbox:{postMessage:v=>commands.push(v)}}}}:{khelboxTouchOnly:touchOnly},performance:{now:()=>100},devicePixelRatio:1,requestAnimationFrame:f=>callbacks.push(f),cancelAnimationFrame(){},localStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)},console});
+ const html=readFileSync(new URL('../web/index.html',import.meta.url),'utf8');
+ vm.runInContext(html.split('<script>')[1].split('</script>')[0],context);
+ return {el,commands,storage,context,render:t=>callbacks.shift()(t)};
 }
 test('web UI demo starts, renders, and resets',()=>{
  const h=harness();h.el('demo').onclick();assert.equal(h.el('overlay').hidden,true);h.render(110);
@@ -53,4 +49,70 @@ test('Android bundled receiver equals web package; offline touch has no native c
  assert.equal(web,readFileSync(new URL('../android/app/src/main/assets/arcade/index.html',import.meta.url),'utf8'));
  const touch=readFileSync(new URL('../android/app/src/main/assets/arcade/touch.html',import.meta.url),'utf8');
  assert.equal(touch,web.replace('<script>','<script>window.khelboxTouchOnly=true;'));
+});
+
+test('switch games without carrying over the round or best score', () => {
+  const h = harness();
+  const picker = h.el('game');
+  assert.equal(picker.value, 'star-garden');
+  assert.ok(picker.options.some(o => o.value === 'meteor-catch'));
+  h.storage.set('khelbox-best', 40);
+  h.storage.set('khelbox-best-meteor-catch', 15);
+  h.el('demo').onclick();
+  picker.value = 'meteor-catch';
+  picker.onchange();
+  assert.equal(h.el('time').textContent, 30);
+  assert.equal(h.el('best').textContent, 15);
+  assert.equal(h.el('overlay').hidden, false);
+  assert.match(h.el('instruction').textContent, /meteor/);
+  h.el('play').onclick();
+  h.render(200);
+  assert.equal(h.el('overlay').hidden, true);
+  picker.value = 'star-garden';
+  picker.onchange();
+  assert.equal(h.el('best').textContent, 40);
+  assert.equal(h.el('time').textContent, 45);
+  assert.equal(h.el('score').textContent, 0);
+});
+
+test('two-player camera round continues with one player, pauses with none and resets to solo', async () => {
+  const h = harness(true);
+  await h.el('camera').onclick();
+  const body = x => {
+    const p = Array(33).fill(null);
+    for (const [i, dx] of [[11,-.05], [12,.05], [15,-.2], [16,.2]])
+      p[i] = {x:x+dx, y:.4, confidence:1};
+    return p;
+  };
+  const send = (points, secondPoints, ageMs=0) =>
+    h.context.window.khelboxFrame({version:1, points, secondPoints, ageMs});
+  const left = body(.25), right = body(.75);
+  h.el('calibrate').onclick();
+  send(right, left);
+  h.render(110);
+  assert.equal(h.el('secondScore').hidden, false);
+  h.el('play').onclick();
+  const target = vm.runInContext('round.second.shapes[0]', h.context);
+  right[15] = {x:.75+(target.x-.5)*.4*1.14, y:.4+(target.y*1.06-.48)*.4, confidence:1};
+  send(right);
+  h.render(250);
+  assert.equal(h.el('score2').textContent, 10);
+  assert.equal(h.el('score').textContent, 0);
+  assert.equal(h.el('pause').hidden, true);
+  send([]);
+  h.render(350);
+  assert.equal(h.el('pause').hidden, false);
+  send(left, right, 850);
+  h.render(450);
+  assert.equal(h.el('pause').hidden, false);
+  send(left);
+  h.render(550);
+  assert.equal(h.el('pause').hidden, true);
+  h.el('reset').onclick();
+  h.el('calibrate').onclick();
+  h.render(650);
+  assert.equal(h.el('secondScore').hidden, true);
+  assert.equal(h.el('play').disabled, false);
+  h.el('play').onclick();
+  assert.equal(vm.runInContext('round.second', h.context), undefined);
 });

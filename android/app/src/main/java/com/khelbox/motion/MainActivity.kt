@@ -32,11 +32,19 @@ import java.util.UUID
 import fi.iki.elonen.NanoHTTPD
 
 data class Point(val x: Float, val y: Float, val confidence: Float)
-data class Frame(val seq: Long = 0, val points: List<Point> = emptyList(), val fps: Double = 0.0, val inferenceMs: Long = 0, val stamp: Long = 0) {
+data class Frame(val seq: Long = 0, val players: List<List<Point>> = emptyList(), val fps: Double = 0.0, val inferenceMs: Long = 0, val stamp: Long = 0) {
     fun json(): String = JSONObject().apply {
         put("version",1); put("seq",seq); put("fps",fps); put("inferenceMs",inferenceMs)
         put("ageMs",if(stamp==0L) 999999 else SystemClock.elapsedRealtime()-stamp)
-        put("points",JSONArray().apply { points.forEach { p -> put(JSONObject().put("x",p.x.toDouble()).put("y",p.y.toDouble()).put("confidence",p.confidence.toDouble())) } })
+        fun joints(points: List<Point>) = JSONArray().apply {
+            points.forEach { p ->
+                put(JSONObject().put("x", p.x.toDouble()).put("y", p.y.toDouble())
+                    .put("confidence", p.confidence.toDouble()))
+            }
+        }
+        // Keep the original points field for version 1 receivers.
+        put("points", joints(players.firstOrNull().orEmpty()))
+        players.getOrNull(1)?.let { put("secondPoints", joints(it)) }
     }.toString()
 }
 class MotionServer(private val context: Context, private val token: String, private val frame: () -> Frame): NanoHTTPD(8765) {
@@ -143,7 +151,7 @@ class MainActivity : ComponentActivity() {
             try {
                 landmarker=PoseLandmarker.createFromOptions(this,PoseLandmarker.PoseLandmarkerOptions.builder()
                     .setBaseOptions(BaseOptions.builder().setModelAssetPath("pose_landmarker_lite.task").build())
-                    .setRunningMode(RunningMode.VIDEO).setNumPoses(1).build())
+                    .setRunningMode(RunningMode.VIDEO).setNumPoses(2).build())
                 runOnUiThread { if(active&&generation==id) bindCamera(id) }
             } catch(e:Exception) { runOnUiThread { if(generation==id){stopHub();status.text="Model unavailable: ${e.message}"} } }
         }
@@ -169,14 +177,32 @@ class MainActivity : ComponentActivity() {
                         val mp=BitmapImageBuilder(rotated).build()
                         try {
                             val result=landmarker?.detectForVideo(mp,start)
-                            val points=result?.landmarks()?.firstOrNull()?.map { p -> Point(if(mirrored) 1-p.x() else p.x(),p.y(),minOf(p.visibility().orElse(0f),p.presence().orElse(1f))) } ?: emptyList()
+                            val players = result?.landmarks().orEmpty().filter { it.size >= 33 }.map { body ->
+                                body.map { p ->
+                                    Point(if (mirrored) 1 - p.x() else p.x(), p.y(),
+                                        minOf(p.visibility().orElse(0f), p.presence().orElse(1f)))
+                                }
+                            }.sortedBy { (it[11].x + it[12].x) / 2 }
                             val end=SystemClock.elapsedRealtime()
                             if(last>0 && end>last) fps=if(fps==0.0) 1000.0/(end-last) else .85*fps+.15*1000.0/(end-last)
                             last=end
-                            val f=Frame(++seq,points,fps,end-start,end);val ratio=rotated.width.toFloat()/rotated.height
-                            runOnUiThread { if(active&&generation==id) {frame=f;overlay.points=f.points;overlay.ratio=ratio;overlay.invalidate();status.text="${if(points.isEmpty()) "Step into view" else "Player detected"}  •  %.1f FPS  •  %d ms".format(f.fps,f.inferenceMs)} }
+                            val f=Frame(++seq,players,fps,end-start,end);val ratio=rotated.width.toFloat()/rotated.height
+                            runOnUiThread {
+                                if (active && generation == id) {
+                                    frame = f
+                                    overlay.players = f.players
+                                    overlay.ratio = ratio
+                                    overlay.invalidate()
+                                    val label = when (players.size) {
+                                        0 -> "Step into view"
+                                        1 -> "1 player detected"
+                                        else -> "2 players detected"
+                                    }
+                                    status.text = "$label  •  %.1f FPS  •  %d ms".format(f.fps, f.inferenceMs)
+                                }
+                            }
                         } finally { mp.close();if(rotated!==b)rotated.recycle();b.recycle() }
-                    } catch(e:Exception) { runOnUiThread { if(active&&generation==id){frame=Frame();overlay.points=emptyList();overlay.invalidate();status.text="Tracking error: ${e.message}"} } }
+                    } catch(e:Exception) { runOnUiThread { if(active&&generation==id){frame=Frame();overlay.players=emptyList();overlay.invalidate();status.text="Tracking error: ${e.message}"} } }
                     finally { image.close() }
                 }
                 provider?.bindToLifecycle(this,camera,p,analysis)
@@ -234,20 +260,27 @@ class MainActivity : ComponentActivity() {
         closeGame()
         sessionToken=null;localPlay.isEnabled=false
         active=false;generation++;provider?.unbindAll();server?.stop();server=null;frame=Frame()
-        overlay.points=emptyList();overlay.invalidate();address.text="Hub stopped";status.text="Camera off";toggle.text="Start motion hub"
+        overlay.players=emptyList();overlay.invalidate();address.text="Hub stopped";status.text="Camera off";toggle.text="Start motion hub"
         worker.execute { landmarker?.close();landmarker=null }
     }
     override fun onStop(){if(active)stopHub() else closeGame();super.onStop()}
     override fun onDestroy(){worker.shutdown();super.onDestroy()}
 }
 class PoseView(context: Context): View(context) {
-    var points:List<Point> = emptyList();var ratio=4f/3
+    var players: List<List<Point>> = emptyList();var ratio=4f/3
     private val pen=Paint(Paint.ANTI_ALIAS_FLAG).apply {strokeWidth=5f;color=Color.rgb(97,240,190)}
     private val edges=listOf(11 to 12,11 to 13,13 to 15,12 to 14,14 to 16,11 to 23,12 to 24,23 to 24,23 to 25,25 to 27,24 to 26,26 to 28)
     override fun onDraw(c:Canvas){super.onDraw(c);val w=minOf(width.toFloat(),height*ratio);val h=w/ratio;val ox=(width-w)/2;val oy=(height-h)/2
         fun x(p: Point) = ox + p.x * w
         fun y(p: Point) = oy + p.y * h
-        for((a,b) in edges){val p=points.getOrNull(a)?:continue;val q=points.getOrNull(b)?:continue;if(p.confidence>.5f&&q.confidence>.5f)c.drawLine(x(p),y(p),x(q),y(q),pen)}
-        for(p in points)if(p.confidence>.5f)c.drawCircle(x(p),y(p),5f,pen)
+        players.forEachIndexed { index, points ->
+            pen.color = if (index == 0) Color.rgb(97,240,190) else Color.rgb(255,166,110)
+            for ((a,b) in edges) {
+                val p = points[a]
+                val q = points[b]
+                if (p.confidence > .5f && q.confidence > .5f) c.drawLine(x(p),y(p),x(q),y(q),pen)
+            }
+            for (p in points) if (p.confidence > .5f) c.drawCircle(x(p),y(p),5f,pen)
+        }
     }
 }
