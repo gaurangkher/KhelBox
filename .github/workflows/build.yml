@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - 'android/**'
+      - 'desktop/**'
       - 'ios/**'
       - 'tvos/**'
       - 'web/**'
@@ -39,6 +40,44 @@ jobs:
         with:
           name: KhelBox-Web
           path: build/web/
+          if-no-files-found: error
+
+  desktop:
+    name: ${{ matrix.platform }} desktop
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macOS
+            runner: macos-15
+            script: mac
+            executable: mac-universal/KhelBox.app/Contents/MacOS/KhelBox
+            artifact: KhelBox-macOS.zip
+          - platform: Windows
+            runner: windows-2025
+            script: win
+            executable: win-unpacked/KhelBox.exe
+            artifact: KhelBox-Windows-x64.exe
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: npm ci --prefix desktop
+      - run: npm --prefix desktop run ${{ matrix.script }}
+      - name: Check mouse play and simulated camera inference
+        run: node desktop/smoke.mjs build/desktop/${{ matrix.executable }}
+      - uses: actions/upload-artifact@v7
+        with:
+          path: build/desktop/${{ matrix.artifact }}
+          archive: false
           if-no-files-found: error
 
   debug-apk:

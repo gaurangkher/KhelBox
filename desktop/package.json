@@ -1,0 +1,48 @@
+{
+  "name": "khelbox-desktop",
+  "version": "0.3.0",
+  "private": true,
+  "description": "KhelBox motion arcade",
+  "author": "KhelBox",
+  "main": "main.cjs",
+  "scripts": {
+    "prepare-game": "node prepare.mjs",
+    "mac": "npm run prepare-game && electron-builder --mac zip --universal --publish never",
+    "win": "npm run prepare-game && electron-builder --win portable --x64 --publish never"
+  },
+  "devDependencies": {
+    "@mediapipe/tasks-vision": "0.10.21",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "playwright-core": "1.66.1"
+  },
+  "build": {
+    "appId": "com.khelbox.desktop",
+    "productName": "KhelBox",
+    "directories": {
+      "output": "../build/desktop",
+      "buildResources": "../web"
+    },
+    "files": [
+      "main.cjs",
+      "build/game/**/*"
+    ],
+    "icon": "icon.png",
+    "mac": {
+      "artifactName": "KhelBox-macOS.zip",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "category": "public.app-category.games",
+      "extendInfo": {
+        "NSCameraUsageDescription": "KhelBox tracks your arms on this Mac to play motion games."
+      }
+    },
+    "win": {
+      "signExecutable": false
+    },
+    "portable": {
+      "artifactName": "KhelBox-Windows-x64.exe",
+      "requestExecutionLevel": "user"
+    }
+  }
+}

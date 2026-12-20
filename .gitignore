@@ -6,3 +6,5 @@ android/local.properties
 *.xcodeproj/
 DerivedData/
 __pycache__/
+
+/desktop/node_modules/

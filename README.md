@@ -4,18 +4,35 @@ An original, local-first motion gaming prototype. The phone runs native AI track
 
 ## Download a build
 
-Open [GitHub Actions](https://github.com/gaurangkher/KhelBox/actions), select **Build KhelBox artifacts**, and open the run for your branch. Under **Artifacts**, download and extract the ZIP for your platform.
+Open [GitHub Actions](https://github.com/gaurangkher/KhelBox/actions), select **Build KhelBox artifacts**, and open the run for your branch. Under **Artifacts**, download the file for your platform and extract it if it's a ZIP.
 
 | Artifact | How to use it |
 | --- | --- |
+| `KhelBox-macOS.zip` | Extract `KhelBox.app` and open it on an Apple silicon or Intel Mac. |
+| `KhelBox-Windows-x64.exe` | Run the portable app on 64-bit Windows (x64). No installation needed. |
 | `KhelBox-Web` | Serve the extracted directory with `python3 -m http.server 8081 --bind 127.0.0.1` and open http://localhost:8081/ or deploy all four files to an HTTPS host. |
 | `KhelBox-Android-debug` | Install `app-debug.apk` on an ARM64 Android 9+ device. See the [Android guide](ANDROID-APK.md). |
 | `KhelBox-iOS-simulator.zip` | Drag `KhelBox.app` onto a running iPhone simulator in Xcode's Simulator app. Use touch mode to play. |
 | `KhelBox-tvOS-simulator.zip` | Drag `KhelBoxTV.app` onto a running Apple TV simulator and enter the phone's session URL. |
 
-The Apple builds are for simulators only. To run on physical devices, use the [iPhone setup](CROSS-PLATFORM.md) or [Apple TV setup](#tv) with your signing team.
+The iOS and tvOS builds are for simulators only. To run on physical devices, use the [iPhone setup](CROSS-PLATFORM.md) or [Apple TV setup](#tv) with your signing team.
 
 The [workflow](.github/workflows/build.yml) runs on pushes to any branch that change platform files, tests, `package.json`, or the workflow itself. Once the workflow is on the default branch, you can also choose **Run workflow** and select a branch.
+
+## Desktop play and builds
+
+Choose **Touch / mouse** and hover over a glowing seed to score. For motion play, choose **Start camera**, allow camera access, extend both arms and select **Calibrate arms**, then **Play**. The desktop apps bundle the game, MediaPipe runtime and pose model. Both modes work offline and camera frames stay on the computer.
+
+These are development builds. The Mac app is ad hoc signed and has no Apple notarization. The Windows EXE is unsigned. Your operating system may warn when opening a downloaded copy.
+
+To build from the repo root, use Node 24, Python 3 and an internet connection for dependencies and the initial model download. Run `npm ci --prefix desktop` once, then choose the command for your platform.
+
+| Platform | Build command | Local output |
+| --- | --- | --- |
+| macOS with Xcode Command Line Tools | `npm --prefix desktop run mac` | `build/desktop/KhelBox-macOS.zip` |
+| Windows x64 | `npm --prefix desktop run win` | `build/desktop/KhelBox-Windows-x64.exe` |
+
+The desktop jobs run `desktop/smoke.mjs` against each packaged app before upload. The test collects a seed with the mouse, runs pose inference with a simulated camera and stops the camera.
 
 ## Quick preview (no phone required)
 From the project root, run `python3 demo.py` and open http://127.0.0.1:8080/ on the same computer. Click **Try mouse demo**, then hover over seeds. This verifies gameplay, not pose detection. Run `npm test` (Node 22+) for deterministic engine tests.
