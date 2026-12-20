@@ -1,0 +1,17 @@
+name: KhelBoxTV
+options:
+  bundleIdPrefix: com.khelbox
+  deploymentTarget:
+    tvOS: "16.0"
+targets:
+  KhelBoxTV:
+    type: application
+    platform: tvOS
+    sources:
+      - KhelBoxTV.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.khelbox.tv
+        SWIFT_VERSION: "5.0"
+        INFOPLIST_FILE: Info.plist
+        GENERATE_INFOPLIST_FILE: NO

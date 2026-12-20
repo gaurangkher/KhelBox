@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#101d22"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon.png"><title>KhelBox | Star Garden</title><style>:root{color-scheme:dark;font-family:ui-rounded,"SF Pro Rounded",system-ui,sans-serif;background:#101d22;color:#f1faed;--muted:#a8bfb1;--lime:#b7ef92}*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 12% 0,#244239 0,transparent 50%),#101d22}header{display:flex;align-items:center;gap:1rem;padding:max(12px,env(safe-area-inset-top)) max(4vw,env(safe-area-inset-right)) 12px max(4vw,env(safe-area-inset-left));border-bottom:1px solid #ffffff19}.brand{display:flex;gap:10px;align-items:center;font-size:21px;font-weight:850;letter-spacing:-.04em}.mark{display:grid;place-items:center;width:36px;height:36px;border-radius:12px;background:var(--lime);color:#213e2d;transform:rotate(-6deg);font-weight:950}#connection{margin-left:auto;color:var(--muted);font-size:13px;text-align:right}main{width:min(1050px,94vw);margin:20px auto;padding-bottom:max(16px,env(safe-area-inset-bottom))}.title{display:flex;align-items:end;justify-content:space-between;gap:12px;margin-bottom:14px}.tag{color:var(--lime);font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.14em}h1{font-size:clamp(34px,5vw,56px);margin:0;letter-spacing:-.06em;line-height:1.05}p{color:var(--muted);margin:.45rem 0;line-height:1.4}h2{margin:0;font-size:clamp(24px,4vw,38px);letter-spacing:-.04em}.scores{display:flex;gap:8px}.scores>div{border:1px solid #ffffff20;background:#ffffff08;min-width:76px;border-radius:15px;padding:9px 14px}.scores small{display:block;color:var(--muted);font-size:11px}.scores b{font-size:30px;line-height:1.2;font-variant-numeric:tabular-nums}.arena{position:relative;overflow:hidden;aspect-ratio:16/9;min-height:250px;background:#15362e;border:1px solid #79b58d66;border-radius:24px;box-shadow:0 18px 55px #0005}canvas{display:block;width:100%;height:100%;touch-action:none}.overlay{position:absolute;inset:0;display:grid;place-items:center;padding:12px;background:#0b211e88;backdrop-filter:blur(5px)}.panel{max-width:460px;text-align:center;background:#102b27ed;border:1px solid #aeebae33;border-radius:22px;padding:clamp(16px,4vw,32px);box-shadow:0 12px 50px #0005}.panel p{max-width:370px;margin:9px auto 18px}.actions{display:flex;justify-content:center;flex-wrap:wrap;gap:8px}button{border:0;border-radius:12px;padding:12px 17px;background:var(--lime);color:#173224;font:inherit;font-size:14px;font-weight:800;cursor:pointer;min-height:44px}button.subtle{background:#334f47;color:#e9f5e7}button:disabled{opacity:.45;cursor:default}button:focus-visible,input:focus-visible{outline:3px solid white;outline-offset:2px}.pause{position:absolute;top:16px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#132a25ed;border-radius:30px;padding:10px 16px;font-weight:700;font-size:13px}footer{display:flex;align-items:center;gap:8px;margin-top:12px;flex-wrap:wrap}footer small{margin-left:auto;color:var(--muted)}aside,#hubPanel{margin-top:12px;background:#ffffff08;border:1px solid #ffffff20;border-radius:14px;padding:12px;display:flex;align-items:center;gap:12px}video{width:120px;max-height:90px;border-radius:10px;object-fit:contain;transform:scaleX(-1);background:#071712}#hubPanel div{flex:1;min-width:0}#hubAddress{width:100%;padding:9px;border:1px solid #547467;border-radius:8px;background:#132b26;color:white;font:inherit;font-size:13px}#camDetails p,#hubPanel p{font-size:13px}.native #full{display:none}@media(max-width:600px){header{gap:8px}.brand{font-size:19px}#full{font-size:12px;padding:8px}.title{display:block}.title p{font-size:13px}.scores{margin-top:10px}.scores>div{flex:1;padding:6px 12px}.scores b{font-size:24px}.arena{min-height:280px}footer small{margin-left:0}.panel{padding:17px}.panel p{font-size:14px}}@media(max-height:520px) and (orientation:landscape){main{margin:6px auto}.title{margin-bottom:6px}.title p,.tag{display:none}.title h1{font-size:29px}.scores b{font-size:20px}.scores>div{padding:3px 10px}.arena{aspect-ratio:auto;height:55vh;min-height:180px}header{padding-top:3px;padding-bottom:3px}.mark{width:28px;height:28px}.panel p{margin:5px 0 8px}.panel{padding:10px 20px}footer{margin-top:4px}}
+</style></head>
+<body>
+<header><div class="brand"><span class="mark">K</span><span>KhelBox</span></div><span id="connection" role="status">Choose a controller</span><button id="full" class="subtle">Full screen</button></header>
+<main>
+<section class="title"><div><div class="tag">Motion arcade</div><h1>Star Garden</h1><p>Reach for glowing seeds. Grow your garden.</p></div><div class="scores"><div><small>Score</small><b id="score">0</b></div><div><small>Time</small><b id="time">45</b></div><div><small>Best</small><b id="best">0</b></div></div></section>
+<section class="arena" aria-label="Star Garden play area">
+<canvas id="canvas"></canvas>
+<div id="overlay" class="overlay"><div class="panel"><h2 id="heading">How will you play?</h2><p id="instruction">Use your body with a camera, or try the game with your mouse or finger.</p><div class="actions"><button id="camera">Start camera</button><button id="demo" class="subtle">Touch / mouse</button><button id="calibrate" hidden>Calibrate arms</button><button id="play" hidden>Play</button></div></div></div>
+<div id="pause" class="pause" hidden>Tracking paused · Step into view</div>
+</section>
+<aside id="cameraPanel" hidden><video id="preview" autoplay playsinline muted></video><div id="camDetails"><strong id="metrics">Waiting for camera</strong><p id="calStatus">Calibration required</p></div></aside>
+<section id="hubPanel" hidden><div><strong>Play on a TV or another device</strong><p>Open this address on a device on the same Wi-Fi.</p><input id="hubAddress" readonly aria-label="Motion hub address"></div><button id="copy" class="subtle">Select link</button></section>
+<footer><button id="reset" class="subtle">Reset round</button><button id="stop" class="subtle" hidden>Stop camera / change mode</button><small>Clear a space around you before playing.</small></footer>
+</main><script>window.khelboxTouchOnly=true;const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const valid=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&p.confidence>=.55;
+function calibrate(points){
+  const [a,b,l,r]=[11,12,15,16].map(i=>points[i]);
+  if(![a,b,l,r].every(valid))return null;
+  const span=Math.abs(l.x-r.x),shoulder=Math.abs(a.x-b.x);
+  if(shoulder<.04||span<.25||span<1.65*shoulder||Math.abs(l.y-r.y)>.18)return null;
+  const x=(l.x+r.x)/2,y=(a.y+b.y)/2;
+  return {left:x-span*.57,right:x+span*.57,top:y-span*.48,bottom:y+span*.58};
+}
+function hands(points,cal){
+  if(!cal)return [];
+  return [15,16].map(i=>points[i]).filter(valid).map(p=>({x:clamp((p.x-cal.left)/(cal.right-cal.left),0,1),y:clamp((p.y-cal.top)/(cal.bottom-cal.top),0,1)}));
+}
+function newRound(rng=Math.random){return {score:0,remaining:45,target:spawn(rng),hold:0,playing:true,latched:false}}
+function spawn(rng){return {x:.14+rng()*.72,y:.17+rng()*.66}}
+function step(s,dt,points,rng=Math.random,aspect=16/9){
+ if(!s.playing)return s;
+ const elapsed=clamp(dt,0,.15),remaining=Math.max(0,s.remaining-elapsed);
+ if(remaining===0)return {...s,remaining,playing:false};
+ const hit=points.some(p=>Math.hypot((p.x-s.target.x)*aspect,p.y-s.target.y)<.085);
+ const hold=hit&&!s.latched?s.hold+elapsed:0;
+ if(hold>=.12){let target=spawn(rng);for(let i=0;i<12&&Math.hypot(target.x-s.target.x,target.y-s.target.y)<.23;i++)target=spawn(rng);return {...s,score:s.score+10,target,hold:0,remaining,latched:true};}
+ return {...s,remaining,hold,latched:s.latched&&hit};
+}
+
+const $=id=>document.getElementById(id),canvas=$('canvas'),ctx=canvas.getContext('2d');
+const touchOnly=window.khelboxTouchOnly===true, native=!!window.webkit?.messageHandlers?.khelbox, receiver=/^\/[a-f0-9]{12,32}\/$/.test(location.pathname);
+if(native)document.body.classList.add('native');
+let mode='none',frame=null,lastFrame=0,cal=null,calPending=false,round=null,prev=performance.now(),pointer=[],epoch=0,stream=null,model=null,raf=0,best=0;
+try{best=Number(localStorage.getItem('khelbox-best'))||0}catch{} $('best').textContent=best;
+function send(action){window.webkit.messageHandlers.khelbox.postMessage(action)}
+function tracking(){return frame?.ageMs<800&&performance.now()-lastFrame<800&&frame.points?.length>=33&&[15,16].some(i=>valid(frame.points[i]));}
+function show(title,body){$('heading').textContent=title;$('instruction').textContent=body;$('overlay').hidden=false}
+function buttons(){ $('camera').hidden=mode!=='none'||receiver||touchOnly; $('demo').hidden=mode!=='none'; $('calibrate').hidden=!['camera','hub'].includes(mode);$('play').hidden=mode==='none';$('play').disabled=mode!=='demo'&&!(cal&&tracking());$('stop').hidden=mode==='none'||(receiver&&mode==='hub'); }
+function accept(f){if(f.version!==1||!Array.isArray(f.points))return;frame=f;lastFrame=performance.now();$('connection').textContent=tracking()?'Tracking player':'Waiting for player';$('metrics').textContent=`${Number(f.fps||0).toFixed(1)} FPS · ${f.inferenceMs||0} ms inference`;}
+window.khelboxFrame=f=>{if(mode==='camera')accept(f)};
+window.khelboxStatus=s=>{$('metrics').textContent=s};
+window.khelboxFailure=s=>{if(mode==='camera'){stop();show('Camera unavailable',s)}};
+window.khelboxHub=url=>{if(mode!=='camera')return;$('hubAddress').value=url||'';$('hubPanel').hidden=!url};
+function resetRound(){round=null;pointer=[];$('score').textContent=0;$('time').textContent=45;$('pause').hidden=true;show(mode==='demo'?'Ready to play?':cal?'You’re ready!':'Stretch both arms out',mode==='demo'?'Move your finger or mouse to a seed and hold.':cal?'Reach for the glowing seeds with either hand.':'Calibrate with both arms extended.');buttons()}
+function begin(){if(mode!=='demo'&&!(cal&&tracking()))return;round=newRound();pointer=[];$('score').textContent=0;$('time').textContent=45;$('overlay').hidden=true;prev=performance.now();}
+function stop(){epoch++;cancelAnimationFrame(raf);stream?.getTracks().forEach(t=>t.stop());stream=null;$('preview').srcObject=null;model?.close();model=null;if(native&&mode==='camera')send('stop');mode='none';frame=null;cal=null;calPending=false;pointer=[];round=null;$('cameraPanel').hidden=true;$('hubPanel').hidden=true;$('preview').hidden=false;$('connection').textContent='Choose a controller';$('score').textContent=0;$('time').textContent=45;$('pause').hidden=true;show(touchOnly?'Ready to play?':'How will you play?',touchOnly?'Touch and hold the glowing seeds to collect them.':'Use your body with a camera, or try the game with your mouse or finger.');buttons()}
+async function startCamera(){
+ stop();mode='camera';const id=epoch;$('cameraPanel').hidden=false;$('preview').hidden=native;buttons();show('Getting the camera ready','Allow camera access, then step back so your shoulders and wrists are visible.');
+ if(native){send('start');show('Stretch both arms out','Once tracking is ready, select Calibrate arms.');return}
+ if(!navigator.mediaDevices?.getUserMedia){stop();show('Camera needs HTTPS','Open KhelBox using HTTPS or localhost, or use touch / mouse.');return}
+ try{
+  const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{width:{ideal:640},height:{ideal:480},facingMode:'user'}});if(id!==epoch){s.getTracks().forEach(t=>t.stop());return}stream=s;$('preview').srcObject=s;await $('preview').play();
+  $('metrics').textContent='Loading motion model…';
+  const base='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21';
+  const {FilesetResolver,PoseLandmarker}=await import(base+'/vision_bundle.mjs');
+  const files=await FilesetResolver.forVisionTasks(base+'/wasm');
+  const m=await PoseLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',delegate:'CPU'},runningMode:'VIDEO',numPoses:1});
+  if(id!==epoch){m.close();return}model=m;show('Stretch both arms out','Select Calibrate arms and hold your pose.');let lastVideo=-1,lastInference=0,seq=0,fps=0;
+  const loop=now=>{if(id!==epoch)return;try{const video=$('preview');if(video.readyState>=2&&video.currentTime!==lastVideo&&now-lastInference>=50){lastVideo=video.currentTime;const t=performance.now(),r=m.detectForVideo(video,t),p=r.landmarks[0]||[],ms=performance.now()-t;fps=lastInference?0.85*fps+0.15*1000/(now-lastInference):0;lastInference=now;accept({version:1,seq:++seq,ageMs:0,fps,inferenceMs:Math.round(ms),points:p.map(j=>({x:1-j.x,y:j.y,confidence:Math.min(j.visibility??1,j.presence??1)}))})}raf=requestAnimationFrame(loop)}catch(e){if(id===epoch){stop();show('Tracking stopped',String(e.message||e))}}};raf=requestAnimationFrame(loop);
+ }catch(e){if(id===epoch){stop();show('Camera unavailable',e.name==='NotAllowedError'?'Allow camera access in browser settings, then retry.':String(e.message||e))}}
+}
+async function pollHub(){const id=epoch;while(mode==='hub'&&id===epoch){const c=new AbortController(),t=setTimeout(()=>c.abort(),900);try{const r=await fetch('pose',{cache:'no-store',signal:c.signal});if(!r.ok)throw Error('Disconnected');const f=await r.json();if(id===epoch)accept(f)}catch{if(id===epoch){frame=null;$('connection').textContent='Motion hub disconnected'}}finally{clearTimeout(t)}await new Promise(r=>setTimeout(r,50))}}
+$('camera').onclick=startCamera;$('demo').onclick=()=>{stop();mode='demo';$('connection').textContent='Touch / mouse mode';buttons();begin()};$('play').onclick=begin;$('reset').onclick=()=>mode==='none'?stop():resetRound();$('stop').onclick=()=>{stop();if(receiver)connectReceiver()};$('calibrate').onclick=()=>{cal=null;calPending=true;round=null;show('Stretch both arms out','Hold both arms horizontally until calibration succeeds.');buttons()};
+$('copy').onclick=()=>{$('hubAddress').focus();$('hubAddress').select();try{$('hubAddress').setSelectionRange(0,999)}catch{}};
+if(touchOnly)$('full').hidden=true; $('full').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen()}catch{}};if(!document.documentElement.requestFullscreen)$('full').hidden=true;
+function point(e){if(mode!=='demo'||!round?.playing)return;const r=canvas.getBoundingClientRect();pointer=[{x:clamp((e.clientX-r.left)/r.width,0,1),y:clamp((e.clientY-r.top)/r.height,0,1)}]}
+canvas.addEventListener('pointermove',point);canvas.addEventListener('pointerdown',e=>{point(e);try{canvas.setPointerCapture(e.pointerId)}catch{}});for(const event of ['pointerup','pointercancel','pointerleave','lostpointercapture'])canvas.addEventListener(event,e=>{if(event!=='pointerup'||e.pointerType!=='mouse')pointer=[]});
+function render(now){
+ const dt=document.hidden?0:(now-prev)/1000;prev=now;const rect=canvas.getBoundingClientRect(),dpr=Math.min(devicePixelRatio,2),w=Math.round(rect.width*dpr),h=Math.round(rect.height*dpr);if(w<1||h<1){requestAnimationFrame(render);return}if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
+ if(calPending&&tracking()){const c=calibrate(frame.points);if(c){cal=c;calPending=false;$('calStatus').textContent='Calibrated';show('You’re ready!','Reach for the glowing seeds with either hand.');buttons()}}
+ $('play').disabled=mode!=='demo'&&!(cal&&tracking());const points=mode==='demo'?pointer:tracking()?hands(frame.points,cal):[];
+ const g=ctx.createLinearGradient(0,0,w,h);g.addColorStop(0,'#32634c');g.addColorStop(.52,'#183d34');g.addColorStop(1,'#102b2a');ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+ for(let i=0;i<34;i++){let x=(i*137.5%100)/100*w,y=(i*37.1%100)/100*h;ctx.fillStyle=i%3?'#8cbd771f':'#f4d98e28';ctx.beginPath();ctx.ellipse(x,y,w*.018,h*.012,i,0,Math.PI*2);ctx.fill()}
+ for(let i=0;i<7;i++){const x=i*w/6,y=h*(.96+.025*Math.sin(i*2));ctx.strokeStyle='#7eb78240';ctx.lineWidth=h*.006;ctx.beginPath();ctx.moveTo(x,y);ctx.quadraticCurveTo(x-w*.04,y-h*.16,x+w*.02,y-h*.22);ctx.stroke()}
+ $('pause').hidden=!(round?.playing&&mode!=='demo'&&!tracking());
+ if(round?.playing){
+  if(mode==='demo'||tracking()){round=step(round,dt,points,Math.random,w/h);$('score').textContent=round.score;$('time').textContent=Math.ceil(round.remaining)}
+  if(!round.playing){best=Math.max(best,round.score);$('best').textContent=best;try{localStorage.setItem('khelbox-best',best)}catch{}show('Garden complete!',`You collected ${round.score/10} seeds. Play again to beat your score.`)}
+  const x=round.target.x*w,y=round.target.y*h,r=h*.085;ctx.shadowColor='#fce17a';ctx.shadowBlur=r;ctx.fillStyle='#ffdc7e';ctx.beginPath();ctx.arc(x,y,r*.67,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;ctx.strokeStyle='#fff2ba';ctx.lineWidth=h*.008;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2*Math.min(round.hold/.12,1));ctx.stroke();ctx.fillStyle='#685a32';ctx.beginPath();ctx.ellipse(x,y,r*.18,r*.39,.55,0,Math.PI*2);ctx.fill();
+ }
+ for(const p of points){ctx.strokeStyle='#d7ffee';ctx.fillStyle='#7be0c877';ctx.lineWidth=h*.004;ctx.beginPath();ctx.arc(p.x*w,p.y*h,h*.035,0,Math.PI*2);ctx.fill();ctx.stroke()}
+ requestAnimationFrame(render)
+} requestAnimationFrame(render);
+function connectReceiver(){mode='hub';$('connection').textContent='Connecting to motion hub';show('Connect your motion hub','Step into view and calibrate your arms.');buttons();pollHub()}
+if(receiver)connectReceiver();else if(touchOnly){show('Ready to play?','Touch and hold the glowing seeds to collect them.');buttons()}else buttons();
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='camera')stop()});
+if(!native&&!receiver&&!touchOnly&&'serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
+</script></body></html>
