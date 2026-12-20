@@ -91,7 +91,9 @@ class MainActivity : ComponentActivity() {
         val layout=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; setBackgroundColor(Color.rgb(13,20,36)); setPadding(18,18,18,18) }
         preview=PreviewView(this).apply { scaleType=PreviewView.ScaleType.FIT_CENTER; implementationMode=PreviewView.ImplementationMode.COMPATIBLE }
         overlay=PoseView(this)
-        val camera=FrameLayout(this).apply { addView(preview,FrameLayout.LayoutParams(-1,-1)); addView(overlay,FrameLayout.LayoutParams(-1,-1)) }
+        val camera = FrameLayout(this)
+        camera.addView(preview, FrameLayout.LayoutParams(-1, -1))
+        camera.addView(overlay, FrameLayout.LayoutParams(-1, -1))
         layout.addView(camera,LinearLayout.LayoutParams(0,-1,1.15f))
         val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(24,10,8,8) }
         fun label(t:String,size:Float)=TextView(this).apply { text=t;textSize=size;setTextColor(Color.WHITE);setPadding(0,3,0,7) }
@@ -243,7 +245,8 @@ class PoseView(context: Context): View(context) {
     private val pen=Paint(Paint.ANTI_ALIAS_FLAG).apply {strokeWidth=5f;color=Color.rgb(97,240,190)}
     private val edges=listOf(11 to 12,11 to 13,13 to 15,12 to 14,14 to 16,11 to 23,12 to 24,23 to 24,23 to 25,25 to 27,24 to 26,26 to 28)
     override fun onDraw(c:Canvas){super.onDraw(c);val w=minOf(width.toFloat(),height*ratio);val h=w/ratio;val ox=(width-w)/2;val oy=(height-h)/2
-        fun x(p:Point)=ox+p.x*w;fun y(p:Point)=oy+p.y*h
+        fun x(p: Point) = ox + p.x * w
+        fun y(p: Point) = oy + p.y * h
         for((a,b) in edges){val p=points.getOrNull(a)?:continue;val q=points.getOrNull(b)?:continue;if(p.confidence>.5f&&q.confidence>.5f)c.drawLine(x(p),y(p),x(q),y(q),pen)}
         for(p in points)if(p.confidence>.5f)c.drawCircle(x(p),y(p),5f,pen)
     }
