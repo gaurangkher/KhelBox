@@ -1,4 +1,16 @@
-# Verification — 0.1
+# Verification
+
+## Multi-platform builds
+
+[GitHub Actions run 50592352808](https://github.com/gaurangkher/KhelBox/actions/runs/50592352808) passed all four jobs at `cb8d62e`. All four downloaded ZIPs passed integrity checks and matched their GitHub SHA-256 digests.
+
+- Web passed 12 Node tests. The ZIP contains the generated HTML, manifest, icon and service worker.
+- Android assembled the debug APK and verified its signature. The APK contains the ARM64 libraries, pose model and both generated arcade pages.
+- iOS and tvOS compiled for their respective simulators. Both archives preserve the executable permissions. The iOS app bundles the same HTML as the web build.
+
+App launch, camera tracking, physical devices and TV pairing remain untested.
+
+## 0.1
 - PASS: Node engine tests (5/5): calibration validity, rejection of tucked arms, occluded hand handling, hit dwell/debounce/score and round expiry.
 - PASS: JS syntax check and Python syntax check.
 - PASS: localhost demo serves HTML, CSS, JS, and pose endpoint; protocol version verified.
@@ -18,4 +30,4 @@
 
 ## 0.3 Android app additions
 
-12 Node tests passed, including Android packaged asset parity and offline touch-only behavior in a simulated DOM. Android manifest XML parses. No full Android SDK installed; dependency downloads blocked by session DNS restrictions. Native Android build, GitHub Actions execution, APK installation and device tests are pending.
+12 Node tests passed, including Android packaged asset parity and offline touch-only behavior in a simulated DOM. Android manifest XML parses. The original local checks did not include a native Android build.

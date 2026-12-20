@@ -1,0 +1,136 @@
+name: Build KhelBox artifacts
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'android/**'
+      - 'ios/**'
+      - 'tvos/**'
+      - 'web/**'
+      - 'tests/**'
+      - 'package.json'
+      - '.github/workflows/build.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+
+      - name: Generate and test shared game assets
+        run: |
+          python3 web/build.py
+          npm test
+
+      - name: Stage the standalone PWA
+        run: |
+          mkdir -p build/web
+          cp web/{index.html,icon.png,manifest.webmanifest,sw.js} build/web/
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: KhelBox-Web
+          path: build/web/
+          if-no-files-found: error
+
+  debug-apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Verify preinstalled Android SDK
+        run: |
+          echo "Android SDK: $ANDROID_HOME"
+          ls "$ANDROID_HOME/platforms"
+          ls "$ANDROID_HOME/build-tools"
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Generate shared game assets
+        run: python3 web/build.py
+
+      - name: Build debug APK
+        working-directory: android
+        run: gradle :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Verify APK
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify \
+            android/app/build/outputs/apk/debug/app-debug.apk
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: KhelBox-Android-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+  apple:
+    name: ${{ matrix.platform }} simulator
+    runs-on: macos-15
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: iOS
+            directory: ios
+            scheme: KhelBox
+            sdk: iphonesimulator
+          - platform: tvOS
+            directory: tvos
+            scheme: KhelBoxTV
+            sdk: appletvsimulator
+    steps:
+      - uses: actions/checkout@v6
+      - name: Generate shared game assets
+        if: matrix.platform == 'iOS'
+        run: python3 web/build.py
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Build and package simulator app
+        working-directory: ${{ matrix.directory }}
+        env:
+          SCHEME: ${{ matrix.scheme }}
+          PLATFORM: ${{ matrix.platform }}
+          SDK: ${{ matrix.sdk }}
+        run: |
+          xcodegen generate
+          xcodebuild -project "$SCHEME.xcodeproj" -scheme "$SCHEME" \
+            -configuration Release -destination "generic/platform=$PLATFORM Simulator" \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+
+          app="build/Build/Products/Release-$SDK/$SCHEME.app"
+          test -x "$app/$SCHEME"
+          plutil -lint "$app/Info.plist"
+          if [[ "$PLATFORM" == iOS ]]; then
+            cmp ../web/index.html "$app/index.html"
+          fi
+          # Preserve executable permissions inside the downloaded .app bundle.
+          ditto -c -k --keepParent "$app" "KhelBox-$PLATFORM-simulator.zip"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ matrix.directory }}/KhelBox-${{ matrix.platform }}-simulator.zip
+          archive: false
+          if-no-files-found: error

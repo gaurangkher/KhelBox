@@ -4,12 +4,12 @@ The Android edition now runs as an Android launcher app. It retains the existing
 
 ## Get an APK using GitHub Actions (no Android Studio)
 
-1. Extract this archive. Create a new private GitHub repository for KhelBox, and push the **contents of the KhelBox-Android directory**, including the hidden .github folder. Do not commit any credentials.
-2. Open the repository's **Actions** tab. Select **Build KhelBox Android APK** → **Run workflow**. A push that includes Android or web files also triggers the build.
-3. After a successful run, click the run and download the **KhelBox-Android-debug** artifact. Extract its ZIP to get `app-debug.apk`.
+1. Open the repository's **Actions** tab and select **Build KhelBox artifacts**.
+2. Choose a run for your branch. Pushing Android or web changes triggers a new build. You can also select **Run workflow** once the workflow is on the default branch.
+3. After the **debug-apk** job succeeds, download the **KhelBox-Android-debug** artifact. Extract its ZIP to get `app-debug.apk`.
 4. Transfer the APK to your OnePlus 6 and open it with Files. Android may ask to allow installation from that app; permit it only for this install, then revoke the permission. Alternatively, use `adb install -r app-debug.apk` from a computer with Android platform-tools and authorized USB debugging.
 
-The workflow installs SDK 35, uses Java 17 and Gradle 8.9, regenerates the shared game UI and downloads the pinned MediaPipe Lite model during the build. The build produces an ARM64-v8a debug-signed APK for Android 9 (API 28) and newer. GitHub Actions is configured but has not been executed by the authoring environment. If an old build was signed with a different debug key, installing an update may fail; uninstalling that old app first deletes its app data.
+The workflow checks for SDK 35, uses Java 17 and Gradle 8.9, regenerates the shared game UI and downloads the pinned MediaPipe Lite model during the build. It verifies the signature of the ARM64-v8a debug APK for Android 9 (API 28) and newer. If an old build was signed with a different debug key, installing an update may fail. Uninstalling that old app first deletes its app data.
 
 ## Build on a Mac with Android Studio
 
@@ -38,5 +38,5 @@ Privacy: CameraX and MediaPipe process images on-device. The bundled games need 
 
 - Shared JavaScript engine + scripted web/native bridge and Android touch tests passed.
 - Android manifest XML validated.
-- No actual Android SDK or network access available in the authoring environment; native Kotlin has not been compiled, and APK assembly and on-device motion/TV behavior remain to be verified. The ZIP is source + CI configuration, not an APK.
+- GitHub Actions compiled the Kotlin app, assembled the debug APK and verified its signature. See [build checks](TEST-RESULTS.md).
 - Before sharing, verify actual APK build, launch, camera permission, Android WebView version, touch mode, tracking, calibration, landscape preview, switch camera, and LAN receiver connection on the OnePlus 6.

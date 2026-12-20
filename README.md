@@ -2,6 +2,21 @@
 
 An original, local-first motion gaming prototype. The phone runs native AI tracking and hosts a small game receiver; the display never receives camera images. First game: Star Garden (reach toward glowing seeds).
 
+## Download a build
+
+Open [GitHub Actions](https://github.com/gaurangkher/KhelBox/actions), select **Build KhelBox artifacts**, and open the run for your branch. Under **Artifacts**, download and extract the ZIP for your platform.
+
+| Artifact | How to use it |
+| --- | --- |
+| `KhelBox-Web` | Serve the extracted directory with `python3 -m http.server 8081 --bind 127.0.0.1` and open http://localhost:8081/ or deploy all four files to an HTTPS host. |
+| `KhelBox-Android-debug` | Install `app-debug.apk` on an ARM64 Android 9+ device. See the [Android guide](ANDROID-APK.md). |
+| `KhelBox-iOS-simulator.zip` | Drag `KhelBox.app` onto a running iPhone simulator in Xcode's Simulator app. Use touch mode to play. |
+| `KhelBox-tvOS-simulator.zip` | Drag `KhelBoxTV.app` onto a running Apple TV simulator and enter the phone's session URL. |
+
+The Apple builds are for simulators only. To run on physical devices, use the [iPhone setup](CROSS-PLATFORM.md) or [Apple TV setup](#tv) with your signing team.
+
+The [workflow](.github/workflows/build.yml) runs on pushes to any branch that change platform files, tests, `package.json`, or the workflow itself. Once the workflow is on the default branch, you can also choose **Run workflow** and select a branch.
+
 ## Quick preview (no phone required)
 From the project root, run `python3 demo.py` and open http://127.0.0.1:8080/ on the same computer. Click **Try mouse demo**, then hover over seeds. This verifies gameplay, not pose detection. Run `npm test` (Node 22+) for deterministic engine tests.
 
@@ -24,7 +39,7 @@ Stretch both arms horizontally and select **Calibrate arms**; the receiver accep
 ## Performance and privacy
 - Snapdragon 845: begin with single-player MediaPipe Lite on CPU, 640×480 camera analysis target, latest-frame backpressure. Actual FPS/latency is unmeasured on this hardware.
 - Receiver draws independently of tracking. HTTP polling uses a lightweight JSON message at up to ~20 Hz before request overhead. Only one current frame is retained. Up to 33 normalized landmarks with confidence, FPS, and age are sent; no camera files/streams are transmitted. No accounts, telemetry, microphone, or cloud inference. The session URL has a random token regenerated on each Start; HTTP is plaintext and not intended for public/untrusted networks. Do not port-forward the hub.
-- The Android app and tvOS source are not compiled or device-tested in the authoring environment. Browser and JS engine can be tested independently. The tracking model and dependencies are third-party and are not included in this source archive; Gradle fetches them from upstream. See official MediaPipe sample: https://github.com/google-ai-edge/mediapipe-samples/tree/main/examples/pose_landmarker/android
+- The [build checks](TEST-RESULTS.md) cover compilation and packaging. Camera tracking and TV pairing still need device testing. Gradle fetches the third-party tracking model and dependencies at build time. See the [official MediaPipe sample](https://github.com/google-ai-edge/mediapipe-samples/tree/main/examples/pose_landmarker/android).
 - Do not leave an aged phone charging unattended if it is swelling, overheating or damaged.
 
 ## Acceptance checklist on OnePlus
