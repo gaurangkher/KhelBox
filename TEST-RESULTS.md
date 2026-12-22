@@ -1,6 +1,14 @@
 # Verification
 
-## Multi-platform builds
+## 3D motion input
+
+- `npm run build` and `npm test` passed locally with 34 tests. Coverage includes wrist and finger depth alignment, changing player order, ambiguous hand matches, tracking loss, reach, pinch, shoulder lean and 2D fallback.
+- In Chrome, both bundled models processed a [MediaPipe test image](https://storage.googleapis.com/mediapipe-assets/male_full_height_hands.jpg) through a simulated video stream. The engine matched two 21-point hands to distinct wrists on a 33-point body. Pulse Reach displayed the resulting skeleton and scored three targets with the mouse in a separate round.
+- The macOS arm64 desktop build passed the simulated camera and gameplay smoke test. Both the Mac and Windows x64 packages contained the expected game and both model files. Windows execution remains untested locally.
+- iOS device and simulator sources and tvOS simulator sources passed Swift type checking. The JavaScriptCore smoke test ran all four games, including a synthetic 3D frame. The Android detector and frame code compiled in isolation against MediaPipe with Android stubs. The Gradle model task passed with cached files.
+- This machine lacks the Android SDK and requires Xcode license acceptance for full Apple builds. Live camera accuracy, two-person performance, latency, thermal behavior and phone-to-TV pairing still need device testing.
+
+## Earlier multi-platform builds
 
 [GitHub Actions run 50592352808](https://github.com/gaurangkher/KhelBox/actions/runs/50592352808) passed all four jobs at `cb8d62e`. All four downloaded ZIPs passed integrity checks and matched their GitHub SHA-256 digests.
 

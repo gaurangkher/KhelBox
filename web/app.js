@@ -2,7 +2,8 @@ const $=id=>document.getElementById(id),canvas=$('canvas'),ctx=canvas.getContext
 const touchOnly=window.khelboxTouchOnly===true, native=!!window.webkit?.messageHandlers?.khelbox, receiver=/^\/[a-f0-9]{12,32}\/$/.test(location.pathname);
 if(native)document.body.classList.add('native');
 let mode='none',frame=null,lastFrame=0,lanes=[],calPending=false,round=null,prev=performance.now(),pointer=[],epoch=0,stream=null,model=null,raf=0,best=0;
-let game;
+let game, stroke = 0, handModel = null;
+const pointerPath = [];
 for (const entry of arcade.catalog) $('game').add(new Option(entry.title, entry.id));
 function selectGame(id) {
   game = arcade.catalog.find(entry => entry.id === id);
@@ -23,13 +24,18 @@ function fresh() {
   return frame && frame.ageMs + performance.now() - lastFrame < 800;
 }
 function tracking() {
-  return fresh() && lanes.some(points => points.length);
+  return fresh() && (game.bodyTracking ? arcade.tracker.poses.some(Boolean) : lanes.some(points => points.length));
 }
 function updatePlayers() {
-  const {detected, lanes: next} = arcade.tracker.observe(frame.points, frame.secondPoints, calPending);
+  const {detected, lanes: next} = arcade.tracker.observe(
+    frame.points, frame.secondPoints, calPending, frame.handPoints, frame.imageAspect);
   const changed = next.length !== lanes.length;
   lanes = next;
-  $('connection').textContent = detected === 2 ? '2 players in view' : detected ? '1 player in view' : 'Waiting for player';
+  const status = detected === 2 ? '2 players' : detected ? '1 player' : 'Waiting for player';
+  const poses = arcade.tracker.poses.filter(Boolean);
+  const count = poses.reduce((sum, pose) => sum + pose.hands.length, 0);
+  const detail = frame.handPoints ? count + (count === 1 ? ' hand' : ' hands') : 'pose only';
+  $('connection').textContent = poses.some(p => p.depth) ? status + ' · 3D · ' + detail : status;
   if (changed) resetRound();
 }
 function clearPlayers() {
@@ -53,6 +59,7 @@ function resetRound() {
   $('scoreLabel').textContent = duo ? 'P1 · Left' : 'Score';
   $('play').textContent = duo ? 'Play together' : 'Play';
   pointer = [];
+  pointerPath.length = 0;
   $('score').textContent = 0;
   $('score2').textContent = 0;
   $('time').textContent = game.duration;
@@ -73,13 +80,14 @@ function begin() {
   calPending = false;
   round = arcade.start(game.id, lanes.length || 1);
   pointer = [];
+  pointerPath.length = 0;
   $('score').textContent = 0;
   $('score2').textContent = 0;
   $('time').textContent = game.duration;
   $('overlay').hidden = true;
   prev = performance.now();
 }
-function stop(){epoch++;cancelAnimationFrame(raf);stream?.getTracks().forEach(t=>t.stop());stream=null;$('preview').srcObject=null;model?.close();model=null;if(native&&mode==='camera')send('stop');mode='none';frame=null;clearPlayers();pointer=[];round=null;$('cameraPanel').hidden=true;$('hubPanel').hidden=true;$('preview').hidden=false;$('connection').textContent='Choose a controller';$('calStatus').textContent='Calibration required';resetRound()}
+function stop(){epoch++;cancelAnimationFrame(raf);stream?.getTracks().forEach(t=>t.stop());stream=null;$('preview').srcObject=null;handModel?.close();handModel=null;model?.close();model=null;if(native&&mode==='camera')send('stop');mode='none';frame=null;clearPlayers();pointer=[];round=null;$('cameraPanel').hidden=true;$('hubPanel').hidden=true;$('preview').hidden=false;$('connection').textContent='Choose a controller';$('calStatus').textContent='Calibration required';resetRound()}
 async function startCamera(){
  stop();mode='camera';const id=epoch;$('cameraPanel').hidden=false;$('preview').hidden=native;buttons();show('Getting the camera ready','Allow camera access, then step back so your shoulders and wrists are visible.');
  if(native){send('start');show('Stretch both arms out','Stand alone or side by side, then select Calibrate arms.');return}
@@ -88,14 +96,51 @@ async function startCamera(){
   const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{width:{ideal:640},height:{ideal:480},facingMode:'user'}});if(id!==epoch){s.getTracks().forEach(t=>t.stop());return}stream=s;$('preview').srcObject=s;await $('preview').play();
   $('metrics').textContent='Loading motion model…';
   const base='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21';
-  const {FilesetResolver,PoseLandmarker}=await import(base+'/vision_bundle.mjs');
+  const {FilesetResolver,PoseLandmarker,HandLandmarker}=await import(base+'/vision_bundle.mjs');
   const files=await FilesetResolver.forVisionTasks(base+'/wasm');
   const m=await PoseLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',delegate:'CPU'},runningMode:'VIDEO',numPoses:2});
-  if(id!==epoch){m.close();return}model=m;show('Stretch both arms out','Stand alone or side by side, then select Calibrate arms.');let lastVideo=-1,lastInference=0,seq=0,fps=0;
-  const loop=now=>{if(id!==epoch)return;try{const video=$('preview');if(video.readyState>=2&&video.currentTime!==lastVideo&&now-lastInference>=50){lastVideo=video.currentTime;const t=performance.now(),r=m.detectForVideo(video,t),ms=performance.now()-t;fps=lastInference?0.85*fps+0.15*1000/(now-lastInference):0;lastInference=now;const [points = [], secondPoints] = r.landmarks.map(body => body.map(j => ({
-      x: 1 - j.x, y: j.y, confidence: Math.min(j.visibility ?? 1, j.presence ?? 1)
-    })));
-    accept({version:1, seq:++seq, ageMs:0, fps, inferenceMs:Math.round(ms), points, secondPoints})}raf=requestAnimationFrame(loop)}catch(e){if(id===epoch){stop();show('Tracking stopped',String(e.message||e))}}};raf=requestAnimationFrame(loop);
+  if (id !== epoch) { m.close(); return }
+  model = m;
+  $('metrics').textContent = 'Loading hand model…';
+  const handOptions = {
+    baseOptions: {modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task', delegate:'CPU'},
+    runningMode:'VIDEO', numHands:4
+  };
+  let detector = null;
+  try { detector = await HandLandmarker.createFromOptions(files, handOptions) }
+  catch (error) { console.warn('Hand model unavailable, using body landmarks', error) }
+  if (id !== epoch) { detector?.close(); return }
+  handModel = detector;
+  show('Stretch both arms out','Stand alone or side by side, then select Calibrate arms.');
+  let lastVideo = -1, lastInference = 0, seq = 0, fps = 0;
+  const loop = now => {
+    if (id !== epoch) return;
+    try {
+      const video = $('preview');
+      if (video.readyState >= 2 && video.currentTime !== lastVideo && now-lastInference >= 50) {
+        lastVideo = video.currentTime;
+        const t = performance.now();
+        const [points = [], secondPoints] = cameraJoints(m.detectForVideo(video,t));
+        let handPoints;
+        if (handModel) {
+          try { handPoints = cameraJoints(handModel.detectForVideo(video,t), true, true) }
+          catch (error) {
+            console.warn('Hand tracking stopped, keeping body tracking', error);
+            handModel.close();
+            handModel = null;
+          }
+        }
+        fps = lastInference ? .85*fps + .15*1000/(now-lastInference) : 0;
+        lastInference = now;
+        accept({version:1, seq:++seq, ageMs:0, fps, inferenceMs:Math.round(performance.now()-t),
+          points, secondPoints, handPoints, imageAspect:video.videoWidth/video.videoHeight});
+      }
+      raf = requestAnimationFrame(loop);
+    } catch (error) {
+      if (id === epoch) { stop(); show('Tracking stopped', String(error.message || error)) }
+    }
+  };
+  raf = requestAnimationFrame(loop);
  }catch(e){if(id===epoch){stop();show('Camera unavailable',e.name==='NotAllowedError'?'Allow camera access in browser settings, then retry.':String(e.message||e))}}
 }
 async function pollHub(){const id=epoch;while(mode==='hub'&&id===epoch){const c=new AbortController(),t=setTimeout(()=>c.abort(),900);try{const r=await fetch('pose',{cache:'no-store',signal:c.signal});if(!r.ok)throw Error('Disconnected');const f=await r.json();if(id===epoch)accept(f)}catch{if(id===epoch){frame=null;$('connection').textContent='Motion hub disconnected'}}finally{clearTimeout(t)}await new Promise(r=>setTimeout(r,50))}}
@@ -105,10 +150,63 @@ $('camera').onclick=startCamera;$('demo').onclick=()=>{stop();mode='demo';$('con
   if (fresh()) updatePlayers()};
 $('copy').onclick=()=>{$('hubAddress').focus();$('hubAddress').select();try{$('hubAddress').setSelectionRange(0,999)}catch{}};
 if(touchOnly)$('full').hidden=true; $('full').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen()}catch{}};if(!document.documentElement.requestFullscreen)$('full').hidden=true;
-function point(e){if(mode!=='demo'||!round?.playing)return;const r=canvas.getBoundingClientRect();pointer=[{x:clamp((e.clientX-r.left)/r.width,0,1),y:clamp((e.clientY-r.top)/r.height,0,1)}]}
-canvas.addEventListener('pointermove',point);canvas.addEventListener('pointerdown',e=>{point(e);try{canvas.setPointerCapture(e.pointerId)}catch{}});for(const event of ['pointerup','pointercancel','pointerleave','lostpointercapture'])canvas.addEventListener(event,e=>{if(event!=='pointerup'||e.pointerType!=='mouse')pointer=[]});
+function point(e) {
+  if (mode !== 'demo' || !round?.playing || e.isPrimary === false) return;
+  const rect = canvas.getBoundingClientRect();
+  const p = {id: stroke, x: clamp((e.clientX-rect.left)/rect.width, 0, 1),
+             y: clamp((e.clientY-rect.top)/rect.height, 0, 1)};
+  pointer = [p];
+  pointerPath.push(p);
+  if (pointerPath.length > 64) pointerPath.shift();
+}
+canvas.addEventListener('pointermove', point);
+canvas.addEventListener('pointerdown', e => {
+  if (e.isPrimary === false) return;
+  stroke++;
+  point(e);
+  try { canvas.setPointerCapture(e.pointerId) } catch {}
+});
+for (const event of ['pointerup','pointercancel','pointerleave','lostpointercapture']) {
+  canvas.addEventListener(event, e => {
+    if (e.isPrimary === false) return;
+    if (event === 'pointerup') point(e);
+    if (event !== 'pointerup' || e.pointerType !== 'mouse') {
+      pointer = [];
+      stroke++;
+    }
+  });
+}
 function drawShape(shape, w, h) {
   const {type, x, y, radius, color, glow = 0} = shape;
+  if (type === 'mesh') {
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = .85;
+    for (const face of shape.faces) {
+      ctx.fillStyle = ctx.strokeStyle = '#' + face[0].toString(16).padStart(6, '0');
+      ctx.beginPath();
+      ctx.moveTo(face[1]*w, face[2]*h);
+      for (let i = 3; i < face.length; i += 2) ctx.lineTo(face[i]*w, face[i+1]*h);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+  if (type === 'label') {
+    ctx.save();
+    ctx.font = '900 ' + shape.height*h + 'px system-ui';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = color;
+    ctx.shadowColor = '#301534';
+    ctx.shadowBlur = 4;
+    ctx.shadowOffsetY = 2;
+    ctx.fillText(shape.text, x*w, y*h);
+    ctx.restore();
+    return;
+  }
   ctx.beginPath();
   if (type === 'ellipse') {
     ctx.ellipse(x*w, y*h, shape.width*h/2, shape.height*h/2, shape.rotation || 0, 0, Math.PI*2);
@@ -134,11 +232,13 @@ function render(now){
  const inputs = mode === 'demo' ? [pointer] : fresh() ? lanes : [];
  const boardWidth = duo ? w / 2 : w;
  const g=ctx.createLinearGradient(0,0,w,h);g.addColorStop(0,game.background[0]);g.addColorStop(1,game.background[1]);ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
- for(let i=0;i<34;i++){let x=(i*137.5%100)/100*w,y=(i*37.1%100)/100*h;ctx.fillStyle=i%3?'#8cbd771f':'#f4d98e28';ctx.beginPath();ctx.ellipse(x,y,w*.018,h*.012,i,0,Math.PI*2);ctx.fill()}
+ if (game.decorations !== false) for(let i=0;i<34;i++){let x=(i*137.5%100)/100*w,y=(i*37.1%100)/100*h;ctx.fillStyle=i%3?'#8cbd771f':'#f4d98e28';ctx.beginPath();ctx.ellipse(x,y,w*.018,h*.012,i,0,Math.PI*2);ctx.fill()}
  $('pause').hidden=!(round?.playing&&mode!=='demo'&&!tracking());
+ if (round?.playing && (document.hidden || (mode !== 'demo' && !tracking()))) arcade.clearInput();
  if(round?.playing){
   if (mode === 'demo' || tracking()) {
-    round = arcade.tick(dt, inputs[0] || [], boardWidth/h, inputs[1] || []);
+    round = arcade.tick(dt, inputs[0] || [], boardWidth/h, inputs[1] || [], pointerPath);
+    pointerPath.length = 0;
     $('score').textContent = round.score;
     if (duo) $('score2').textContent = round.second.score;
     $('time').textContent = Math.ceil(round.remaining);
@@ -167,7 +267,7 @@ function render(now){
      ctx.clip();
      ctx.fillStyle = tint;
      ctx.fillRect(0, 0, boardWidth, h * .01);
-     if (round?.playing && tracking() && !inputs[i]?.length) {
+     if (round?.playing && tracking() && (game.bodyTracking ? !arcade.tracker.poses[i] : !inputs[i]?.length)) {
        ctx.font = 'bold ' + Math.min(h * .045, boardWidth * .065) + 'px system-ui';
        ctx.textAlign = 'center';
        ctx.fillText('P' + (i + 1) + ' · Step into view', boardWidth / 2, h * .08);
@@ -188,7 +288,8 @@ function render(now){
  requestAnimationFrame(render)
 } requestAnimationFrame(render);
 function connectReceiver(){mode='hub';$('connection').textContent='Connecting to motion hub';show('Connect your motion hub','One or two players can stand side by side and calibrate.');buttons();pollHub()}
-selectGame(arcade.catalog[0].id);
+const initialGame = arcade.catalog.find(entry => entry.id === location.hash?.slice(1));
+selectGame((initialGame || arcade.catalog[0]).id);
 if(receiver)connectReceiver();
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='camera')stop()});
 if(!window.khelboxDev&&!native&&!receiver&&!touchOnly&&'serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});

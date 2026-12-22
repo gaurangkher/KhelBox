@@ -116,3 +116,33 @@ test('two-player camera round continues with one player, pauses with none and re
   h.el('play').onclick();
   assert.equal(vm.runInContext('round.second', h.context), undefined);
 });
+
+test('Sky Harvest scores a calibrated wrist sweep and ignores re-entry after tracking loss', async () => {
+  const h = harness(true);
+  h.el('game').value = 'sky-harvest';
+  h.el('game').onchange();
+  await h.el('camera').onclick();
+  const points = Array(33).fill(null);
+  for (const [id,x] of [[11,.4],[12,.6],[15,.15],[16,.85]]) points[id] = {x,y:.4,confidence:1};
+  const send = frame => h.context.window.khelboxFrame({version:1,ageMs:0,points:frame});
+  send(points);
+  h.el('calibrate').onclick();
+  h.el('play').onclick();
+  for (let t=200; t<=900; t+=100) h.render(t);
+  const target = vm.runInContext('round.shapes.find(s => s.type === "mesh" && s.radius)', h.context);
+  const bounds = calibrate(points);
+  points[16].confidence = 0;
+  function move(x, time) {
+    points[15] = {x, y:bounds.top + target.y*(bounds.bottom-bounds.top), confidence:1};
+    send(points);
+    h.render(time);
+  }
+  move(bounds.left, 910);
+  send([]);
+  h.render(920);
+  assert.equal(h.el('pause').hidden, false);
+  move(bounds.right, 930);
+  assert.equal(h.el('score').textContent, 0);
+  move(bounds.left, 940);
+  assert.ok(h.el('score').textContent >= 10);
+});

@@ -23,9 +23,15 @@ const color = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value
 const positive = value => Number.isFinite(value) && value > 0;
 
 function validShape(shape) {
+  if (shape?.type === 'mesh') {
+    return Number.isFinite(shape.x) && Number.isFinite(shape.y) && Array.isArray(shape.faces) && shape.faces.every(face =>
+      Array.isArray(face) && face.length >= 7 && face.length % 2 === 1 &&
+      Number.isInteger(face[0]) && face[0] >= 0 && face[0] <= 0xffffff && face.every(Number.isFinite));
+  }
   if (!shape || !Number.isFinite(shape.x) || !Number.isFinite(shape.y) || !color(shape.color)) return false;
   if (shape.glow != null && (!Number.isFinite(shape.glow) || shape.glow < 0)) return false;
   switch (shape.type) {
+    case 'label': return typeof shape.text === 'string' && positive(shape.height);
     case 'circle': return positive(shape.radius);
     case 'ring': return positive(shape.radius) && Number.isFinite(shape.progress) &&
       shape.progress >= 0 && shape.progress <= 1;
@@ -75,12 +81,18 @@ export function validate(bundle) {
   }
 }
 
+export function runtimeSource() {
+  const geometry = read('web/geometry.js') + read('web/spatial.js');
+  const engine = read('web/engine.js').replace(/^import .* from '\.\/(geometry|spatial)\.js';$/gm, '');
+  return (geometry + engine).replace(/^export /gm, '');
+}
+
 export function build() {
   const files = readdirSync(new URL('games/', root)).filter(name => name.endsWith('.js')).sort();
   // Preserve the original launch game regardless of new filenames.
   files.sort((a, b) => Number(b === 'star-garden.js') - Number(a === 'star-garden.js'));
   const entries = files.map(file => bundleGame(file.slice(0, -3), read('games/' + file)));
-  const engine = read('web/engine.js').replace(/^export /gm, '');
+  const engine = runtimeSource();
   const bundle = `"use strict";\n${engine}\nvar arcade = createArcade([\n${entries.join(',\n')}\n]);\n`;
   validate(bundle);
   const script = (bundle + read('web/app.js')).replace(/<\/script/gi, '<\\/script');

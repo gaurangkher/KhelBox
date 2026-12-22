@@ -24,6 +24,9 @@ import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarker
+import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
+import com.google.mediapipe.tasks.components.containers.Landmark
+import com.google.mediapipe.tasks.components.containers.NormalizedLandmark
 import org.json.JSONObject
 import org.json.JSONArray
 import java.net.NetworkInterface
@@ -31,17 +34,31 @@ import java.util.concurrent.Executors
 import java.util.UUID
 import fi.iki.elonen.NanoHTTPD
 
-data class Point(val x: Float, val y: Float, val confidence: Float)
-data class Frame(val seq: Long = 0, val players: List<List<Point>> = emptyList(), val fps: Double = 0.0, val inferenceMs: Long = 0, val stamp: Long = 0) {
+data class Point(val x: Float, val y: Float, val z: Float, val confidence: Float,
+                 val wx: Float?, val wy: Float?, val wz: Float?)
+
+private fun joints3D(image: List<NormalizedLandmark>, world: List<Landmark>?, mirror: Boolean,
+                     hand: Boolean = false): List<Point> = image.mapIndexed { i, p ->
+    val w = world?.getOrNull(i)
+    val confidence = if (hand) 1f else minOf(p.visibility().orElse(0f), p.presence().orElse(1f))
+    Point(if (mirror) 1 - p.x() else p.x(), p.y(), p.z(), confidence,
+        w?.x()?.let { if (mirror) -it else it }, w?.y(), w?.z())
+}
+
+data class Frame(val seq: Long = 0, val players: List<List<Point>> = emptyList(), val fps: Double = 0.0, val inferenceMs: Long = 0, val stamp: Long = 0,
+                 val handPoints: List<List<Point>>? = null, val imageAspect: Float = 4f/3) {
     fun json(): String = JSONObject().apply {
         put("version",1); put("seq",seq); put("fps",fps); put("inferenceMs",inferenceMs)
         put("ageMs",if(stamp==0L) 999999 else SystemClock.elapsedRealtime()-stamp)
         fun joints(points: List<Point>) = JSONArray().apply {
             points.forEach { p ->
                 put(JSONObject().put("x", p.x.toDouble()).put("y", p.y.toDouble())
-                    .put("confidence", p.confidence.toDouble()))
+                    .put("confidence", p.confidence.toDouble()).put("z", p.z.toDouble())
+                    .put("wx", p.wx?.toDouble()).put("wy", p.wy?.toDouble()).put("wz", p.wz?.toDouble()))
             }
         }
+        put("imageAspect", imageAspect.toDouble())
+        handPoints?.let { hands -> put("handPoints", JSONArray().apply { hands.forEach { put(joints(it)) } }) }
         // Keep the original points field for version 1 receivers.
         put("points", joints(players.firstOrNull().orEmpty()))
         players.getOrNull(1)?.let { put("secondPoints", joints(it)) }
@@ -74,6 +91,7 @@ class MainActivity : ComponentActivity() {
     @Volatile private var frame = Frame()
     private val worker = Executors.newSingleThreadExecutor()
     private var landmarker: PoseLandmarker? = null
+    private var hands: HandLandmarker? = null
     private var provider: ProcessCameraProvider? = null
     private var server: MotionServer? = null
     private var seq=0L
@@ -152,6 +170,11 @@ class MainActivity : ComponentActivity() {
                 landmarker=PoseLandmarker.createFromOptions(this,PoseLandmarker.PoseLandmarkerOptions.builder()
                     .setBaseOptions(BaseOptions.builder().setModelAssetPath("pose_landmarker_lite.task").build())
                     .setRunningMode(RunningMode.VIDEO).setNumPoses(2).build())
+                hands = runCatching {
+                    HandLandmarker.createFromOptions(this, HandLandmarker.HandLandmarkerOptions.builder()
+                        .setBaseOptions(BaseOptions.builder().setModelAssetPath("hand_landmarker.task").build())
+                        .setRunningMode(RunningMode.VIDEO).setNumHands(4).build())
+                }.getOrNull()
                 runOnUiThread { if(active&&generation==id) bindCamera(id) }
             } catch(e:Exception) { runOnUiThread { if(generation==id){stopHub();status.text="Model unavailable: ${e.message}"} } }
         }
@@ -176,17 +199,26 @@ class MainActivity : ComponentActivity() {
                         val rotated=Bitmap.createBitmap(b,0,0,b.width,b.height,Matrix().apply { postRotate(image.imageInfo.rotationDegrees.toFloat()) },true)
                         val mp=BitmapImageBuilder(rotated).build()
                         try {
-                            val result=landmarker?.detectForVideo(mp,start)
-                            val players = result?.landmarks().orEmpty().filter { it.size >= 33 }.map { body ->
-                                body.map { p ->
-                                    Point(if (mirrored) 1 - p.x() else p.x(), p.y(),
-                                        minOf(p.visibility().orElse(0f), p.presence().orElse(1f)))
+                            val result = landmarker?.detectForVideo(mp, start) ?: return@setAnalyzer
+                            val players = result.landmarks().mapIndexed { i, body ->
+                                joints3D(body, result.worldLandmarks().getOrNull(i), mirrored)
+                            }.filter { it.size == 33 }.sortedBy { (it[11].x + it[12].x) / 2 }
+                            val digits = try {
+                                hands?.detectForVideo(mp, start)?.let { detection ->
+                                    detection.landmarks().mapIndexed { i, hand ->
+                                        joints3D(hand, detection.worldLandmarks().getOrNull(i), mirrored, hand = true)
+                                    }
                                 }
-                            }.sortedBy { (it[11].x + it[12].x) / 2 }
+                            } catch (e: RuntimeException) {
+                                hands?.close()
+                                hands = null
+                                null
+                            }
                             val end=SystemClock.elapsedRealtime()
                             if(last>0 && end>last) fps=if(fps==0.0) 1000.0/(end-last) else .85*fps+.15*1000.0/(end-last)
                             last=end
-                            val f=Frame(++seq,players,fps,end-start,end);val ratio=rotated.width.toFloat()/rotated.height
+                            val ratio = rotated.width.toFloat()/rotated.height
+                            val f = Frame(++seq, players, fps, end-start, end, digits, ratio)
                             runOnUiThread {
                                 if (active && generation == id) {
                                     frame = f
@@ -198,7 +230,8 @@ class MainActivity : ComponentActivity() {
                                         1 -> "1 player detected"
                                         else -> "2 players detected"
                                     }
-                                    status.text = "$label  •  %.1f FPS  •  %d ms".format(f.fps, f.inferenceMs)
+                                    val detail = digits?.let { "${it.size} hands" } ?: "pose only"
+                                    status.text = "$label  •  $detail  •  %.1f FPS  •  %d ms".format(f.fps, f.inferenceMs)
                                 }
                             }
                         } finally { mp.close();if(rotated!==b)rotated.recycle();b.recycle() }
@@ -261,7 +294,7 @@ class MainActivity : ComponentActivity() {
         sessionToken=null;localPlay.isEnabled=false
         active=false;generation++;provider?.unbindAll();server?.stop();server=null;frame=Frame()
         overlay.players=emptyList();overlay.invalidate();address.text="Hub stopped";status.text="Camera off";toggle.text="Start motion hub"
-        worker.execute { landmarker?.close();landmarker=null }
+        worker.execute { hands?.close(); hands=null; landmarker?.close();landmarker=null }
     }
     override fun onStop(){if(active)stopHub() else closeGame();super.onStop()}
     override fun onDestroy(){worker.shutdown();super.onDestroy()}

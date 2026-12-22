@@ -2,11 +2,13 @@ import UIKit
 import WebKit
 import AVFoundation
 import Vision
+import MediaPipeTasksVision
 import Network
 import Darwin
 
 struct Joint: Codable {
     let x: Double, y: Double, confidence: Double
+    var z, wx, wy, wz: Double?
     static let missing = Joint(x: 0, y: 0, confidence: 0)
 }
 struct Pose: Codable {
@@ -17,6 +19,8 @@ struct Pose: Codable {
     var ageMs: Int
     let points: [Joint]
     let secondPoints: [Joint]?
+    var handPoints: [[Joint]]?
+    var imageAspect: Double?
     static let empty = Pose(version: 1, seq: 0, fps: 0, inferenceMs: 0, ageMs: 999999, points: [], secondPoints: nil)
 }
 final class PoseStore {
@@ -40,6 +44,8 @@ final class CameraTracker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private let queue = DispatchQueue(label: "khelbox.camera")
     private var session: AVCaptureSession?
     private let request = VNDetectHumanBodyPoseRequest()
+    private var poseModel: PoseLandmarker?
+    private var handModel: HandLandmarker?
     private var last: TimeInterval = 0, fps: Double = 0
     private var seq = 0
     var onFrame: ((Pose) -> Void)?
@@ -49,6 +55,14 @@ final class CameraTracker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         queue.async {
             guard self.session == nil else { return }
             self.seq = 0; self.last = 0; self.fps = 0
+            if let path = Bundle.main.path(forResource: "pose", ofType: "task") {
+                self.poseModel = try? PoseLandmarker(options: PoseLandmarkerOptions(
+                    baseOptions: BaseOptions(modelAssetPath: path), runningMode: .video, numPoses: 2))
+            }
+            if self.poseModel != nil, let path = Bundle.main.path(forResource: "hand", ofType: "task") {
+                self.handModel = try? HandLandmarker(options: HandLandmarkerOptions(
+                    baseOptions: BaseOptions(modelAssetPath: path), runningMode: .video, numHands: 4))
+            }
             let session = AVCaptureSession()
             session.beginConfiguration()
             session.sessionPreset = .vga640x480
@@ -67,7 +81,7 @@ final class CameraTracker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             session.addOutput(output)
             if let c = output.connection(with: .video) {
                 if c.isVideoOrientationSupported { c.videoOrientation = .landscapeRight }
-                if c.isVideoMirroringSupported { c.automaticallyAdjustsVideoMirroring = false; c.isVideoMirrored = true }
+                if c.isVideoMirroringSupported { c.automaticallyAdjustsVideoMirroring = false; c.isVideoMirrored = false }
             }
             session.commitConfiguration()
             self.session = session
@@ -77,12 +91,23 @@ final class CameraTracker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     func stop() {
         queue.async {
             self.session?.stopRunning(); self.session = nil; self.store.clear()
+            self.poseModel = nil
+            self.handModel = nil
         }
     }
-    func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
-        guard session != nil, let buffer = CMSampleBufferGetImageBuffer(sample) else { return }
-        let now = ProcessInfo.processInfo.systemUptime
-        if last > 0 && now - last < 0.05 { return }
+    private func joints(_ image: [[NormalizedLandmark]], _ world: [[Landmark]], hand: Bool) -> [[Joint]] {
+        image.enumerated().map { i, points in
+            points.enumerated().map { j, p in
+                let w = world.indices.contains(i) && world[i].indices.contains(j) ? world[i][j] : nil
+                let confidence: Float = hand ? 1 : min(p.visibility ?? 1, p.presence ?? 1)
+                return Joint(x: 1 - Double(p.x), y: Double(p.y), confidence: Double(confidence),
+                             z: Double(p.z), wx: w.map { -Double($0.x) },
+                             wy: w.map { Double($0.y) }, wz: w.map { Double($0.z) })
+            }
+        }
+    }
+
+    private func visionFallback(_ buffer: CVPixelBuffer) -> [[Joint]] {
         var players: [[Joint]] = []
         do {
             try VNImageRequestHandler(cvPixelBuffer: buffer, orientation: .up, options: [:]).perform([request])
@@ -97,7 +122,7 @@ final class CameraTracker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
                 var points = Array(repeating: Joint.missing, count: 33)
                 for (i,key) in map {
                     if let j = recognized[key] {
-                        points[i] = Joint(x: Double(j.location.x), y: 1 - Double(j.location.y), confidence: Double(j.confidence))
+                        points[i] = Joint(x: 1 - Double(j.location.x), y: 1 - Double(j.location.y), confidence: Double(j.confidence))
                     }
                 }
                 players.append(points)
@@ -105,11 +130,44 @@ final class CameraTracker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             }
             players.sort { $0[11].x + $0[12].x < $1[11].x + $1[12].x }
         } catch { players = [] }
+        return players
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
+        guard session != nil, let buffer = CMSampleBufferGetImageBuffer(sample) else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        if last > 0 && now - last < 0.05 { return }
+        var players: [[Joint]]
+        var fingers: [[Joint]]?
+        if let poseModel {
+            do {
+                let image = try MPImage(pixelBuffer: buffer)
+                let time = Int(now * 1000)
+                let body = try poseModel.detect(videoFrame: image, timestampInMilliseconds: time)
+                players = joints(body.landmarks, body.worldLandmarks, hand: false)
+                    .filter { $0.count == 33 }
+                    .sorted { $0[11].x + $0[12].x < $1[11].x + $1[12].x }
+                if let handModel {
+                    do {
+                        let hands = try handModel.detect(videoFrame: image, timestampInMilliseconds: time)
+                        fingers = joints(hands.landmarks, hands.worldLandmarks, hand: true)
+                    } catch { self.handModel = nil }
+                }
+            } catch {
+                self.poseModel = nil
+                self.handModel = nil
+                players = visionFallback(buffer)
+            }
+        } else {
+            players = visionFallback(buffer)
+        }
         let end = ProcessInfo.processInfo.systemUptime
         if last > 0 { let current = 1 / max(now-last,0.001); fps = fps == 0 ? current : fps*0.85 + current*0.15 }
         last = now; seq += 1
         let pose = Pose(version: 1, seq: seq, fps: fps, inferenceMs: Int((end-now)*1000), ageMs: 0,
-                        points: players.first ?? [], secondPoints: players.count == 2 ? players[1] : nil)
+                        points: players.first ?? [], secondPoints: players.count == 2 ? players[1] : nil,
+                        handPoints: fingers,
+                        imageAspect: Double(CVPixelBufferGetWidth(buffer)) / Double(CVPixelBufferGetHeight(buffer)))
         store.set(pose); onFrame?(pose)
     }
 }

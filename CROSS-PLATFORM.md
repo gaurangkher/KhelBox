@@ -12,7 +12,7 @@ python3 -m http.server 8081 --bind 127.0.0.1 --directory web
 
 Open http://localhost:8081/ in Chrome or Safari. Choose **Touch / mouse** to play without a camera, or **Start camera** to use body motion. Grant camera permission; stretch both arms sideways and select **Calibrate arms**, then **Play**. A small camera preview and inference diagnostics appear below the game.
 
-The browser loads the pinned MediaPipe Tasks Vision 0.10.21 JavaScript/WASM runtime from jsDelivr and the lightweight pose model from Google's model storage. No camera frames are uploaded by KhelBox; inference occurs locally. Internet access is required for first camera use and potentially later sessions. The offline app shell supports touch/mouse only; model files are not guaranteed cached.
+The browser loads the pinned MediaPipe Tasks Vision 0.10.21 JavaScript/WASM runtime from jsDelivr and the pose and hand models from Google's model storage. No camera frames are uploaded by KhelBox; inference occurs locally. Internet access is required for first camera use and potentially later sessions. The offline app shell supports touch/mouse only; model files are not guaranteed cached.
 
 For iPhone Safari or a second device, deploy the contents of web/ (not just index.html) to an HTTPS static host (Netlify, Cloudflare Pages, GitHub Pages, etc.). No backend or API key is required. On iPhone, open the HTTPS URL in Safari, tap Share → Add to Home Screen, then launch KhelBox. A remote HTTP URL such as a Mac's 192.168 address does not provide the secure context browser cameras need. An HTTP phone-hosted receiver is different: it receives landmarks only and does not ask for a camera.
 
@@ -20,12 +20,16 @@ The PWA app shell is cached after a successful online visit. If a new version is
 
 ## 2. Native iPhone app (iOS 16+)
 
-The iPhone app uses Apple's AVFoundation and Vision frameworks; no third-party runtime/model download is needed. It has a native camera controller, 2D pose tracking, an embedded shared game UI (WKWebView), and an optional local-network receiver. It is intentionally landscape-right in this milestone.
+The iPhone app captures landscape-right frames with AVFoundation and runs both MediaPipe models on the phone. If the hand model fails, body tracking continues. If the pose model fails, Apple Vision supplies 2D body landmarks. The game runs in WKWebView and can also be played on a local-network receiver.
+
+The first build needs internet access for [MediaPipeTasksVision](https://github.com/google-ai-edge/mediapipe/blob/v1.3.0/Package.swift) and the two model files. The app bundles these for offline play. Use an Apple silicon Mac for the iOS simulator.
 
 Requirements: Mac with full Xcode and the iOS SDK, an iPhone running iOS 16 or newer, Apple signing team (personal team works for local device testing), and XcodeGen.
 
 ```sh
 brew install xcodegen
+npm run build
+npm run prepare:ios
 cd ios
 xcodegen generate
 open KhelBox.xcodeproj
@@ -45,11 +49,15 @@ In Xcode:
 - Web browser alone: standalone camera and game run on the same device. To play on TV from this mode, mirror the browser display or connect the computer via HDMI. The PWA is not a LAN HTTP pose server.
 - Keep the camera phone in the foreground. Stop the camera when done; a new hub session has a new token. Tracking pauses on loss. Wi-Fi isolation, firewall restrictions, or VPNs may prevent receiver connections. No port forwarding.
 
-Privacy: native iPhone pose images stay in memory and never enter HTTP responses. The trusted-LAN HTTP endpoint exposes up to two sets of 33 normalized joints, confidence and performance metadata with the random session key. Vision maps its supported joints into the original MediaPipe indices; unsupported indices have zero confidence. LAN traffic is not encrypted. No accounts, recording, analytics or upload service. Keep children in a clear play space and secure the device.
+### Motion data and privacy
+
+The version 1 endpoint sends up to two 33-point bodies (`points` and optional `secondPoints`) and up to four 21-point hands (`handPoints`). Each landmark has image `x,y`, confidence, optional relative `z` and optional estimated world coordinates `wx,wy,wz`. The receiver uses `imageAspect` to match hands to wrists. Older 2D frames still work. Apple TV runs the shared game engine and uses the phone for camera tracking. See [3D motion input](GAMES.md#3d-motion-input) for the game API.
+
+Camera images stay on the tracking device. Anyone with the session key and network access can read the coordinates and performance metadata. LAN traffic is not encrypted. No accounts, recording, analytics or upload service. Keep children in a clear play space and secure the device.
 
 ## Development
 
-- `web/template.html`, `style.css`, `engine.js`, `app.js`: shared implementation.
+- `web/template.html`, `style.css`, `engine.js`, `geometry.js`, `spatial.js`, `app.js`: shared implementation.
 - Run `npm run build` with Node 22+ to generate the web, phone and Apple TV resources. The older `python3 web/build.py` command calls the same Node builder.
 - `npm test`: engine, platform parity and scripted game UI tests.
 - `ios/`: native iPhone source and XcodeGen spec. Full Xcode required for build/signing.

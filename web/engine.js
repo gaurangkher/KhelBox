@@ -1,3 +1,6 @@
+import {matchHands, playerPose} from './spatial.js';
+import {view3D, sweep} from './geometry.js';
+
 export const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 export const valid=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&p.confidence>=.55;
 export function calibrate(points){
@@ -10,14 +13,18 @@ export function calibrate(points){
 }
 export function hands(points,cal){
   if(!cal)return [];
-  return [15,16].map(i=>points[i]).filter(valid).map(p=>({x:clamp((p.x-cal.left)/(cal.right-cal.left),0,1),y:clamp((p.y-cal.top)/(cal.bottom-cal.top),0,1)}));
+  return [15, 16].filter(id => valid(points[id])).map(id => ({
+    id,
+    x: clamp((points[id].x - cal.left)/(cal.right - cal.left), 0, 1),
+    y: clamp((points[id].y - cal.top)/(cal.bottom - cal.top), 0, 1)
+  }));
 }
 
 // The camera can reorder detections every frame. Keep each score tied to a
 // calibrated side, including when only the player on the right is visible.
 export function createTracker() {
-  let slots = [];
-  function observe(first, second, learning = false) {
+  let slots = [], poses = [];
+  function observe(first, second, learning = false, handPoints = [], aspect) {
     const bodies = [first, second]
       .filter(p => Array.isArray(p) && p.length >= 33 && valid(p[11]) && valid(p[12]))
       .map(points => ({points, center: (points[11].x + points[12].x) / 2}))
@@ -25,6 +32,7 @@ export function createTracker() {
 
     // Do not let a second prediction of the same torso open another board.
     if (bodies.length === 2 && bodies[1].center - bodies[0].center < .16) bodies.pop();
+    matchHands(bodies, handPoints, aspect);
     if (learning) {
       for (const body of bodies) {
         if (slots.length >= bodies.length) break;
@@ -35,17 +43,22 @@ export function createTracker() {
       }
     }
 
-    const lanes = slots.map(slot => {
+    poses = slots.map(slot => {
       const nearest = bodies.slice().sort((a, b) =>
         Math.abs(a.center - slot.center) - Math.abs(b.center - slot.center))[0];
-      if (!nearest) return [];
+      if (!nearest) return null;
       const distance = Math.abs(nearest.center - slot.center);
-      if (distance > .24 || slots.some(s => s !== slot && Math.abs(nearest.center - s.center) <= distance)) return [];
-      return hands(nearest.points, slot.bounds);
+      if (distance > .24 || slots.some(s => s !== slot && Math.abs(nearest.center - s.center) <= distance)) return null;
+      return playerPose(nearest, slot.bounds);
     });
-    return {detected: bodies.length, lanes};
+    const lanes = poses.map(pose => [15,16].filter(id => pose?.joints[id]).map(id => {
+      const {x,y,z} = pose.joints[id];
+      return {id, x:clamp(x,0,1), y:clamp(y,0,1), z};
+    }));
+    return {detected:bodies.length, lanes, visible:poses.map(Boolean), depth:poses.map(p => !!p?.depth),
+      fingers:poses.map(p => p?.hands.length ?? 0)};
   }
-  return {observe, clear() { slots = []; }};
+  return {observe, get poses() { return poses }, clear() { slots = []; poses = []; }};
 }
 
 // Give both boards the same sequence without coupling their game state or scores.
@@ -57,21 +70,22 @@ function sequence(seed) {
 }
 
 export function createArcade(games, random = Math.random) {
-  const catalog = games.map(({id, title, description, instructions, duration, background}) =>
-    ({id, title, description, instructions, duration, background}));
-  let game, boards, remaining;
+  const catalog = games.map(({id, title, description, instructions, duration, background, decorations, bodyTracking}) =>
+    ({id, title, description, instructions, duration, background, decorations, bodyTracking}));
+  const tracker = createTracker();
+  let game, boards, remaining, view;
 
   function snapshot() {
     const playing = remaining > 0;
     const [{state}, other] = boards;
     const frame = {
       playing, remaining, score: state.score,
-      shapes: playing ? game.draw(state) : [],
+      shapes: playing ? game.draw(state, view) : [],
       message: playing ? '' : game.finish?.(state) ?? `You scored ${state.score} points. Play again!`
     };
     if (other) {
       const score = other.state.score;
-      frame.second = {score, shapes: playing ? game.draw(other.state) : []};
+      frame.second = {score, shapes: playing ? game.draw(other.state, view) : []};
       if (!playing) {
         const result = state.score === score ? 'Tie!' : `Player ${state.score > score ? 1 : 2} wins!`;
         frame.message = `${result}  ${state.score} – ${score}`;
@@ -82,27 +96,44 @@ export function createArcade(games, random = Math.random) {
 
   return {
     catalog,
-    tracker: createTracker(),
+    tracker,
     start(id, count = 1) {
       game = games.find(entry => entry.id === id);
       if (!game) throw new Error(`Unknown game: ${id}`);
       remaining = game.duration;
+      view = view3D(16/9);
       const seed = count === 2 ? Math.floor(random() * 4294967296) : 0;
       boards = Array.from({length: count === 2 ? 2 : 1}, () => {
         const rng = count === 2 ? sequence(seed) : random;
-        return {state: {...game.create(rng), score: 0}, rng};
+        return {state: {...game.create(rng), score: 0}, rng, previous: new Map()};
       });
       return snapshot();
     },
-    tick(seconds, points, aspect, secondPoints = []) {
+    clearInput() {
+      boards?.forEach(board => board.previous.clear());
+    },
+    tick(seconds, points, aspect, secondPoints = [], pointerPath = []) {
+      if (view.aspect !== aspect) view = view3D(aspect);
       const dt = clamp(seconds, 0, .15);
       remaining = Math.max(0, remaining - dt);
       if (remaining > 0 && dt > 0) {
-        boards.forEach(({state, rng}, index) => {
+        boards.forEach(({state, rng, previous}, index) => {
           const input = index === 0 ? points : secondPoints;
           const hits = ({x, y}, radius) =>
             input.some(p => Math.hypot((p.x - x) * aspect, p.y - y) < radius);
-          game.update(state, {dt, remaining, points: input, aspect, hits, random: rng});
+          const swipes = [];
+          function track(p, i) {
+            const id = p.id ?? i;
+            const last = previous.get(id);
+            if (last && (last.x !== p.x || last.y !== p.y)) swipes.push(sweep(last, p, aspect));
+            previous.set(id, p);
+          }
+          if (index === 0) pointerPath.forEach(track);
+          input.forEach(track);
+          for (const id of previous.keys()) {
+            if (!input.some((p, i) => (p.id ?? i) === id)) previous.delete(id);
+          }
+          game.update(state, {dt, remaining, pose: tracker.poses[index] ?? null, points: input, aspect, hits, swipes, view, random: rng});
         });
       }
       return snapshot();

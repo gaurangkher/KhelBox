@@ -8,3 +8,5 @@ DerivedData/
 __pycache__/
 
 /desktop/node_modules/
+
+/ios/Models/

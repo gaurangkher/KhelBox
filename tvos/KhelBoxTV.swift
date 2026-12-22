@@ -1,22 +1,6 @@
 import SwiftUI
 import Combine
 
-struct Joint: Decodable {
-    let x: Double
-    let y: Double
-    let confidence: Double
-    var sample: [String: Double] { ["x": x, "y": y, "confidence": confidence] }
-}
-struct PoseFrame: Decodable {
-    let version: Int
-    let seq: Int64
-    let fps: Double
-    let inferenceMs: Int64
-    let ageMs: Int64
-    let points: [Joint]
-    let secondPoints: [Joint]?
-}
-
 @main struct KhelBoxTV: App {
     var body: some Scene { WindowGroup { ArcadeView() } }
 }
@@ -25,7 +9,7 @@ struct ArcadeView: View {
     @State private var endpoint: URL?
     @State private var frame: PoseFrame?
     @State private var received = Date.distantPast
-    @State private var lanes: [[CGPoint]] = []
+    @State private var lanes: [[Hand]] = []
     @State private var calibrating = false
     @StateObject private var arcade = Arcade()
     @State private var selection = 0
@@ -38,7 +22,11 @@ struct ArcadeView: View {
         guard let frame else { return false }
         return Double(frame.ageMs) + Date().timeIntervalSince(received) * 1000 < 800
     }
-    private var tracking: Bool { fresh && lanes.contains { !$0.isEmpty } }
+    private var tracking: Bool {
+        guard fresh else { return false }
+        if arcade.games[selection].bodyTracking == true { return arcade.visible.contains(true) }
+        return lanes.contains { !$0.isEmpty }
+    }
     private var duo: Bool { lanes.count == 2 }
 
     private func clearPlayers() {
@@ -52,7 +40,7 @@ struct ArcadeView: View {
         frame = pose
         received = Date()
         guard fresh else { return }
-        lanes = arcade.observe(pose.points.map(\.sample), (pose.secondPoints ?? []).map(\.sample), learning: calibrating)
+        lanes = arcade.observe(pose, learning: calibrating)
         if duo {
             status = "P1 on the left · P2 on the right. Stay on your sides."
         } else if !lanes.isEmpty {
@@ -73,7 +61,8 @@ struct ArcadeView: View {
     private func tick(_ now: Date) {
         let dt = now.timeIntervalSince(lastTick)
         lastTick = now
-        guard playing, tracking else { return }
+        guard playing else { return }
+        guard tracking else { arcade.clearInput(); return }
         arcade.tick(seconds: dt, hands: lanes[0], aspect: aspect / Double(lanes.count),
                     second: duo ? lanes[1] : [])
     }
@@ -87,7 +76,7 @@ struct ArcadeView: View {
                         .frame(width: g.size.height * 0.07)
                         .position(x: item.element.x * g.size.width, y: item.element.y * g.size.height)
                 }
-                if playing && lanes[index].isEmpty {
+                if playing && lanes[index].isEmpty && arcade.games[selection].bodyTracking != true {
                     Text("Step into view").foregroundStyle(color).padding()
                 }
             }
@@ -166,7 +155,7 @@ struct ArcadeView: View {
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
             HStack {
-                Text(tracking ? String(format:"Tracking • %.1f FPS • %lld ms",frame?.fps ?? 0,frame?.inferenceMs ?? 0) : "Waiting for player")
+                Text(tracking ? String(format:"\(arcade.detail) • %.1f FPS • %lld ms",frame?.fps ?? 0,frame?.inferenceMs ?? 0) : "Waiting for player")
                 Spacer()
                 if playing { Button("End round"){arcade.reset()} }
             }.font(.callout)
@@ -193,7 +182,10 @@ struct ArcadeView: View {
 
 private extension Color {
     init(hex: String) {
-        let rgb = Int(hex.dropFirst(), radix: 16) ?? 0
+        self.init(rgb: Int(hex.dropFirst(), radix: 16) ?? 0)
+    }
+
+    init(rgb: Int) {
         self.init(red: Double(rgb >> 16) / 255,
                   green: Double((rgb >> 8) & 255) / 255,
                   blue: Double(rgb & 255) / 255)
@@ -208,7 +200,28 @@ private struct GameCanvas: View {
             let h = size.height
             for shape in shapes {
                 var layer = context
-                let color = Color(hex: shape.color)
+                if shape.type == .mesh {
+                    for face in shape.faces ?? [] where face.count >= 7 {
+                        var path = Path()
+                        for i in stride(from: 1, to: face.count - 1, by: 2) {
+                            let point = CGPoint(x: face[i] * size.width, y: face[i+1] * h)
+                            if i == 1 { path.move(to: point) } else { path.addLine(to: point) }
+                        }
+                        path.closeSubpath()
+                        let ink = GraphicsContext.Shading.color(Color(rgb: Int(face[0])))
+                        layer.fill(path, with: ink)
+                        layer.stroke(path, with: ink, style: StrokeStyle(lineWidth: 0.85, lineJoin: .round))
+                    }
+                    continue
+                }
+                let color = Color(hex: shape.color ?? "#ffffff")
+                if shape.type == .label {
+                    let text = Text(shape.text ?? "").font(.system(size: (shape.height ?? 0.04) * h, weight: .black))
+                        .foregroundColor(color)
+                    layer.addFilter(.shadow(color: .black, radius: 2, y: 2))
+                    layer.draw(text, at: CGPoint(x: shape.x * size.width, y: shape.y * h))
+                    continue
+                }
                 if let glow = shape.glow { layer.addFilter(.shadow(color: color, radius: glow * h)) }
                 layer.translateBy(x: shape.x * size.width, y: shape.y * h)
                 layer.rotate(by: .radians(shape.rotation ?? 0))

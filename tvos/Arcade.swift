@@ -2,18 +2,57 @@ import Combine
 import Foundation
 import JavaScriptCore
 
+struct Joint: Decodable {
+    let x: Double
+    let y: Double
+    let confidence: Double
+    let z, wx, wy, wz: Double?
+    var sample: [String: Double] {
+        var values = ["x": x, "y": y, "confidence": confidence]
+        values["z"] = z
+        values["wx"] = wx
+        values["wy"] = wy
+        values["wz"] = wz
+        return values
+    }
+}
+struct PoseFrame: Decodable {
+    let version: Int
+    let seq: Int64
+    let fps: Double
+    let inferenceMs: Int64
+    let ageMs: Int64
+    let points: [Joint]
+    let secondPoints: [Joint]?
+    let handPoints: [[Joint]]?
+    let imageAspect: Double?
+}
+
 struct Game: Decodable, Identifiable {
     let id, title, instructions: String
     let duration: Double
     let background: [String]
+    let bodyTracking: Bool?
 }
 
 struct GameShape: Decodable {
-    enum Kind: String, Decodable { case circle, ellipse, ring }
+    enum Kind: String, Decodable { case circle, ellipse, ring, mesh, label }
     let type: Kind
     let x, y: Double
-    let color: String
+    let color, text: String?
+    let faces: [[Double]]?
     let radius, progress, width, height, rotation, glow: Double?
+}
+
+struct Hand: Decodable {
+    let id: Int
+    let x, y: Double
+    var z: Double? = nil
+    var sample: [String: Double] {
+        var values = ["id": Double(id), "x": x, "y": y]
+        values["z"] = z
+        return values
+    }
 }
 
 struct SecondBoard: Decodable {
@@ -63,18 +102,38 @@ final class Arcade: ObservableObject {
     }
 
     private struct Players: Decodable {
-        struct Hand: Decodable { let x, y: Double }
         let lanes: [[Hand]]
+        let visible, depth: [Bool]
+        let fingers: [Int]
     }
 
+    func clearInput() {
+        runtime?.invokeMethod("clearInput", withArguments: [])
+    }
+
+    private(set) var visible: [Bool] = []
+    private(set) var detail = "Tracking"
+
     func clearPlayers() {
+        visible = []
+        detail = "Tracking"
         runtime?.forProperty("tracker")?.invokeMethod("clear", withArguments: [])
     }
 
-    func observe(_ first: [[String: Double]], _ second: [[String: Double]], learning: Bool) -> [[CGPoint]] {
-        let value = runtime?.forProperty("tracker")?.invokeMethod("observe", withArguments: [first, second, learning])
-        guard let players: Players = Self.decode(value) else { return [] }
-        return players.lanes.map { lane in lane.map { CGPoint(x: $0.x, y: $0.y) } }
+    func observe(_ pose: PoseFrame, learning: Bool) -> [[Hand]] {
+        observe(pose.points.map(\.sample), (pose.secondPoints ?? []).map(\.sample), learning: learning,
+                hands: (pose.handPoints ?? []).map { $0.map(\.sample) }, aspect: pose.imageAspect ?? 4.0/3)
+    }
+
+    func observe(_ first: [[String: Double]], _ second: [[String: Double]], learning: Bool,
+                 hands: [[[String: Double]]] = [], aspect: Double = 4.0/3) -> [[Hand]] {
+        let value = runtime?.forProperty("tracker")?.invokeMethod("observe", withArguments: [first, second, learning, hands, aspect])
+        guard let players: Players = Self.decode(value) else { visible = []; return [] }
+        visible = players.visible
+        let count = players.fingers.reduce(0, +)
+        let label = count == 1 ? "1 hand" : "\(count) hands"
+        detail = players.depth.contains(true) ? "3D • " + label : "Tracking"
+        return players.lanes
     }
 
     func start(_ game: Game, players: Int = 1) {
@@ -82,9 +141,9 @@ final class Arcade: ObservableObject {
         failed = round == nil
     }
 
-    func tick(seconds: Double, hands: [CGPoint], aspect: Double, second: [CGPoint] = []) {
-        let points = hands.map { ["x": Double($0.x), "y": Double($0.y)] }
-        let other = second.map { ["x": Double($0.x), "y": Double($0.y)] }
+    func tick(seconds: Double, hands: [Hand], aspect: Double, second: [Hand] = []) {
+        let points = hands.map(\.sample)
+        let other = second.map(\.sample)
         round = Self.decode(runtime?.invokeMethod("tick", withArguments: [seconds, points, aspect, other]))
         if round == nil { failed = true }
     }

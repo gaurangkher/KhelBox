@@ -115,8 +115,10 @@ jobs:
 
       - name: Verify APK
         run: |
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify \
-            android/app/build/outputs/apk/debug/app-debug.apk
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
+          unzip -t "$apk" assets/pose_landmarker_lite.task
+          unzip -t "$apk" assets/hand_landmarker.task
 
       - uses: actions/upload-artifact@v7
         with:
@@ -126,7 +128,7 @@ jobs:
 
   apple:
     name: ${{ matrix.platform }} simulator
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -148,6 +150,10 @@ jobs:
       - name: Generate shared game assets
         run: npm run build
 
+      - name: Prepare offline pose and hand models
+        if: matrix.platform == 'iOS'
+        run: npm run prepare:ios
+
       - name: Install XcodeGen
         run: brew install xcodegen
 
@@ -168,6 +174,8 @@ jobs:
           plutil -lint "$app/Info.plist"
           if [[ "$PLATFORM" == iOS ]]; then
             cmp ../web/index.html "$app/index.html"
+            cmp Models/pose.task "$app/pose.task"
+            cmp Models/hand.task "$app/hand.task"
           else
             cmp arcade.js "$app/arcade.js"
             swiftc Arcade.swift ../tests/ArcadeSmoke.swift -o build/arcade-smoke

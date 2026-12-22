@@ -5,7 +5,7 @@ import {execFileSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import vm from 'node:vm';
-import {build, bundleGame, validate} from '../scripts/build.mjs';
+import {build, bundleGame, validate, runtimeSource} from '../scripts/build.mjs';
 
 const root = new URL('../', import.meta.url);
 const read = name => readFileSync(new URL(name, root), 'utf8').replaceAll('\r\n', '\n');
@@ -27,6 +27,7 @@ test('starter command creates a playable game in every package and never overwri
   const create = id => run('scripts/create-game.mjs', id);
   assert.throws(() => create('../other'), /lowercase/);
   create('test-light');
+  run('scripts/create-game.mjs', 'test-prism', '--3d');
   assert.throws(() => create('test-light'), /already exists/);
   run('scripts/build.mjs');
   const bundle = readFileSync(join(cwd, 'tvos/arcade.js'), 'utf8');
@@ -40,11 +41,15 @@ test('starter command creates a playable game in every package and never overwri
   assert.equal(arcade.catalog[0].title, 'Test Light');
   const target = arcade.start('test-light').shapes[0];
   assert.equal(arcade.tick(.1, [target], 1).score, 1);
+  const gem = arcade.start('test-prism').shapes[0];
+  assert.ok(gem.type === 'mesh' && gem.faces.length > 0);
+  arcade.tick(.1, [{x:0, y:.5}], 1);
+  assert.equal(arcade.tick(.1, [{x:1, y:.5}], 1).score, 1);
 });
 
 test('build reports invalid games before packaging', () => {
   const starter = read('scripts/starter.js');
-  const check = source => validate(read('web/engine.js').replace(/^export /gm, '') +
+  const check = source => validate(runtimeSource() +
     '\nvar arcade = createArcade([' + bundleGame('broken', source) + ']);');
   assert.throws(() => check(starter.replace('duration: 30', 'duration: -1')), /broken.js:.*seconds/);
   assert.throws(() => check(starter.replace("'circle'", "'unsupported'")), /broken.js: Invalid shape/);
