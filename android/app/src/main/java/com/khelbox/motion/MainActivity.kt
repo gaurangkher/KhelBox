@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
 import android.webkit.WebView
+import android.speech.tts.TextToSpeech
 import android.webkit.WebViewClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebChromeClient
@@ -105,6 +106,12 @@ class MainActivity : ComponentActivity() {
     private lateinit var localPlay: Button
     private var gameContainer: LinearLayout? = null
     private var gameWeb: WebView? = null
+    private var fileReply: android.webkit.ValueCallback<Array<android.net.Uri>>? = null
+    private val chooseFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val reply = fileReply
+        fileReply = null
+        reply?.onReceiveValue(uri?.takeIf { it.scheme == "content" }?.let { arrayOf(it) })
+    }
     private lateinit var preview: PreviewView
     private lateinit var overlay: PoseView
     private lateinit var status: TextView
@@ -242,6 +249,32 @@ class MainActivity : ComponentActivity() {
             }catch(e:Exception){stopHub();status.text="Camera error: ${e.message}"}
         },ContextCompat.getMainExecutor(this))
     }
+    private var coach: TextToSpeech? = null
+    private var voiceReady = false
+    private var pendingLine = ""
+    private fun coachLine(browser: WebView, line: String) {
+        if (browser !== gameWeb || line.length > 200) return
+        pendingLine = line
+        if (line.isEmpty()) { coach?.stop(); return }
+        if (coach == null) {
+            coach = TextToSpeech(this) { status ->
+                browser.post {
+                    if (browser !== gameWeb) return@post
+                    voiceReady = status == TextToSpeech.SUCCESS &&
+                        (coach?.setLanguage(java.util.Locale.US) ?: -1) >= 0
+                    if (voiceReady) coachLine(browser, pendingLine)
+                    else {
+                        coach?.shutdown()
+                        coach = null
+                        browser.evaluateJavascript("window.tempoSpeechError?.()", null)
+                    }
+                }
+            }
+        } else if (voiceReady) {
+            if (coach?.speak(line, TextToSpeech.QUEUE_FLUSH, null, "tempo") == TextToSpeech.ERROR)
+                browser.evaluateJavascript("window.tempoSpeechError?.()", null)
+        }
+    }
     private fun showGame(url:String) {
         closeGame()
         val box=LinearLayout(this).apply {
@@ -253,6 +286,7 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { closeGame() }
         }
         box.addView(back,LinearLayout.LayoutParams(-1,-2))
+        val offline = url == "file:///android_asset/arcade/touch.html"
         val browser=WebView(this).apply {
             setBackgroundColor(Color.rgb(16,29,34))
             settings.javaScriptEnabled=true
@@ -265,7 +299,19 @@ class MainActivity : ComponentActivity() {
             settings.allowUniversalAccessFromFileURLs=false
             settings.javaScriptCanOpenWindowsAutomatically=false
             settings.mixedContentMode=android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            webChromeClient=WebChromeClient()
+            webChromeClient=object : WebChromeClient() {
+                override fun onShowFileChooser(view: WebView, reply: android.webkit.ValueCallback<Array<android.net.Uri>>,
+                                               params: WebChromeClient.FileChooserParams): Boolean {
+                    if (active || fileReply != null || view !== gameWeb || !offline) return false
+                    fileReply = reply
+                    try { chooseFile.launch(arrayOf("*/*")) }
+                    catch (_: android.content.ActivityNotFoundException) {
+                        fileReply = null
+                        reply.onReceiveValue(null)
+                    }
+                    return true
+                }
+            }
             webViewClient=object: WebViewClient() {
                 override fun shouldOverrideUrlLoading(view:WebView,request:WebResourceRequest):Boolean {
                     // Only the installed game or the loopback session is allowed to navigate.
@@ -273,12 +319,33 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        browser.addJavascriptInterface(object {
+            @android.webkit.JavascriptInterface
+            fun speak(line: String) {
+                browser.post { coachLine(browser, line) }
+            }
+        }, "TempoSpeech")
         box.addView(browser,LinearLayout.LayoutParams(-1,0,1f))
         gameContainer=box;gameWeb=browser
         root.addView(box,FrameLayout.LayoutParams(-1,-1))
-        browser.loadUrl(url)
+        if (offline) {
+            // Share Studio storage with the loopback motion game without
+            // starting the camera server or allowing offline network loads.
+            val html = assets.open("arcade/touch.html").bufferedReader().use { it.readText() }
+            browser.settings.blockNetworkLoads = true
+            browser.loadDataWithBaseURL("http://127.0.0.1:8765/", html, "text/html", "UTF-8", null)
+        } else {
+            browser.loadUrl(url)
+        }
     }
     private fun closeGame() {
+        coach?.stop()
+        coach?.shutdown()
+        coach = null
+        voiceReady = false
+        pendingLine = ""
+        fileReply?.onReceiveValue(null)
+        fileReply = null
         val browser=gameWeb
         val box=gameContainer
         gameWeb=null;gameContainer=null
@@ -296,8 +363,8 @@ class MainActivity : ComponentActivity() {
         overlay.players=emptyList();overlay.invalidate();address.text="Hub stopped";status.text="Camera off";toggle.text="Start motion hub"
         worker.execute { hands?.close(); hands=null; landmarker?.close();landmarker=null }
     }
-    override fun onStop(){if(active)stopHub() else closeGame();super.onStop()}
-    override fun onDestroy(){worker.shutdown();super.onDestroy()}
+    override fun onStop(){if(active)stopHub() else if(fileReply==null) closeGame();super.onStop()}
+    override fun onDestroy(){closeGame();worker.shutdown();super.onDestroy()}
 }
 class PoseView(context: Context): View(context) {
     var players: List<List<Point>> = emptyList();var ratio=4f/3

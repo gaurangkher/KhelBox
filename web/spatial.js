@@ -45,6 +45,16 @@ export function matchHands(bodies, handPoints, aspect) {
   }
 }
 
+// Midway between the wrist and the four knuckles. Curling the fingers should
+// not drag the control point around, or make an open hand a requirement.
+function palmCenter(id, joints) {
+  const base = joints[0], knuckles = [5,9,13,17].map(i => joints[i]);
+  if (!base || !knuckles.every(Boolean)) return null;
+  const midpoint = key => base[key]/2 + knuckles.reduce((sum,p) => sum + p[key], 0)/8;
+  const depth = base.z != null && knuckles.every(p => p.z != null);
+  return {id, x:midpoint('x'), y:midpoint('y'), z:depth ? midpoint('z') : null};
+}
+
 export function playerPose({points, fingers}, bounds) {
   const a = worldPoint(points[11]), b = worldPoint(points[12]);
   const width = a && b ? distance3(a,b) : 0;
@@ -80,7 +90,7 @@ export function playerPose({points, fingers}, bounds) {
     const [thumb,index,inner,outer] = [4,8,5,17].map(i => digits[i]?.world);
     const palm = inner && outer ? distance3(inner,outer) : 0;
     const pinch = thumb && index && palm > .01 ? distance3(thumb,index)/palm : null;
-    hands.push({id, joints:digits, pinch, pinching:pinch !== null && pinch < .38});
+    hands.push({id, joints:digits, palm:palmCenter(id,digits), pinch, pinching:pinch !== null && pinch < .38});
   }
   return {joints, hands, depth, shoulderWidth:depth ? width : null};
 }

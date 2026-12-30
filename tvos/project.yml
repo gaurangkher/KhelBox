@@ -10,6 +10,8 @@ targets:
     sources:
       - KhelBoxTV.swift
       - Arcade.swift
+      - path: ../web/tempo.mp3
+        buildPhase: resources
       - path: arcade.js
         buildPhase: resources
     settings:

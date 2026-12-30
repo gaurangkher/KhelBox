@@ -28,7 +28,13 @@ struct PoseFrame: Decodable {
     let imageAspect: Double?
 }
 
+struct Course: Decodable {
+    let name: String
+    let work, rest, seconds, rounds: Int
+}
+
 struct Game: Decodable, Identifiable {
+    let courses: [Course]?
     let id, title, instructions: String
     let duration: Double
     let background: [String]
@@ -61,6 +67,7 @@ struct SecondBoard: Decodable {
 }
 
 struct GameFrame: Decodable {
+    let voice: String?
     let second: SecondBoard?
     let score: Int
     let remaining: Double
@@ -72,11 +79,15 @@ struct GameFrame: Decodable {
 // The only script evaluated here ships in the app. The phone supplies coordinates.
 final class Arcade: ObservableObject {
     private let runtime: JSValue?
-    let games: [Game]
+    @Published private(set) var games: [Game]
+    private let defaults: UserDefaults?
+    private let libraryKey = "studioProjectsV1"
+    private var projects: [String: String] = [:]
     @Published private(set) var round: GameFrame?
     @Published private(set) var failed = false
 
-    init(source: URL? = Bundle.main.url(forResource: "arcade", withExtension: "js")) {
+    init(source: URL? = Bundle.main.url(forResource: "arcade", withExtension: "js"), defaults: UserDefaults? = .standard) {
+        self.defaults = defaults
         guard let source, let script = try? String(contentsOf: source, encoding: .utf8),
               let context = JSContext() else {
             runtime = nil
@@ -87,6 +98,41 @@ final class Arcade: ObservableObject {
         let api = context.objectForKeyedSubscript("arcade")
         runtime = api
         games = Self.decode(api?.forProperty("catalog")) ?? []
+        let saved = defaults?.dictionary(forKey: libraryKey) as? [String:String] ?? [:]
+        for id in saved.keys.sorted().prefix(100) {
+            if let code = saved[id] { _ = install(code, id: id) }
+        }
+    }
+
+    // Imported text is a value passed to the shared validator, never a script.
+    private func install(_ code: String, id: String) -> Int? {
+        guard projects.count < 100, code.utf8.count <= 49152,
+              let entry: Game = Self.decode(runtime?.invokeMethod("addProject", withArguments: [id,code])) else {
+            return nil
+        }
+        projects[id] = code
+        games.append(entry)
+        return games.count - 1
+    }
+
+    func addProject(_ input: String) -> Int? {
+        let code = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let existing = projects.first(where: { $0.value == code }) {
+            return games.firstIndex { $0.id == existing.key }
+        }
+        guard let index = install(code, id: "studio-" + UUID().uuidString.lowercased()) else { return nil }
+        defaults?.set(projects, forKey: libraryKey)
+        return index
+    }
+
+    func isProject(_ id: String) -> Bool { projects[id] != nil }
+
+    func removeProject(_ id: String) {
+        guard isProject(id) else { return }
+        runtime?.invokeMethod("removeProject", withArguments: [id])
+        projects[id] = nil
+        games.removeAll { $0.id == id }
+        defaults?.set(projects, forKey: libraryKey)
     }
 
     private static func decode<T: Decodable>(_ value: JSValue?) -> T? {
@@ -136,8 +182,8 @@ final class Arcade: ObservableObject {
         return players.lanes
     }
 
-    func start(_ game: Game, players: Int = 1) {
-        round = Self.decode(runtime?.invokeMethod("start", withArguments: [game.id, players]))
+    func start(_ game: Game, players: Int = 1, course: Int = 0) {
+        round = Self.decode(runtime?.invokeMethod("start", withArguments: [game.id, players, ["course": course]]))
         failed = round == nil
     }
 

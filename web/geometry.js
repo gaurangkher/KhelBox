@@ -8,7 +8,7 @@ export function view3D(aspect) {
 
   // Models contain [x,y,z] vertices and [0xRRGGBB, ...indices] faces.
   // Outward winding lets us skip the back of each closed solid.
-  function mesh({vertices, faces}, pose) {
+  function mesh({vertices, faces}, pose, twoSided=false) {
     const {x, y, z = 0, radius, pitch = 0, yaw = 0, roll = 0} = pose;
     const cp = Math.cos(pitch), sp = Math.sin(pitch);
     const cy = Math.cos(yaw), sy = Math.sin(yaw);
@@ -27,8 +27,10 @@ export function view3D(aspect) {
       const ux = b.X-a.X, uy = b.Y-a.Y, uz = b.Z-a.Z;
       const vx = c.X-a.X, vy = c.Y-a.Y, vz = c.Z-a.Z;
       const nx = uy*vz - uz*vy, ny = uz*vx - ux*vz, nz = ux*vy - uy*vx;
-      if (nx*a.X + ny*a.Y + nz*a.Z >= 0) continue;
-      const norm = Math.hypot(nx, ny, nz);
+      const back = nx*a.X + ny*a.Y + nz*a.Z >= 0;
+      if (back && !twoSided) continue;
+      const norm = Math.hypot(nx, ny, nz)*(back?-1:1);
+      if(!norm) continue;
       const light = Math.max(0, (-.46*nx - .71*ny - .53*nz)/norm);
       const gloss = Math.max(0, (-.26*nx - .42*ny - .87*nz)/norm) ** 28;
       const channel = (value, ambient) =>

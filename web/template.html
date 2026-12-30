@@ -1,15 +1,27 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#101d22"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon.png"><title>KhelBox | Motion arcade</title><style>/*STYLE*/</style></head>
 <body>
-<header><div class="brand"><span class="mark">K</span><span>KhelBox</span></div><span id="connection" role="status">Choose a controller</span><button id="full" class="subtle">Full screen</button></header>
+<header><div class="brand"><span class="mark">K</span><span>KhelBox</span></div><span id="connection" role="status">Choose a controller</span><button class="ionOnly" id="ionSound" aria-pressed="true">Sound on</button><button class="ionOnly" id="ionPause">Pause</button><div id="beatPanel" hidden><button id="voiceToggle" aria-pressed="true">Voice on</button><button id="beatToggle" aria-pressed="true">♫ Music on</button><input type="range" id="beatLevel" aria-label="Music volume" min="0" max="100" value="35"></div><button id="openStudio" class="subtle">Studio</button><button id="full" class="subtle">Full screen</button></header>
 <main>
 <section class="title"><div><label class="tag" for="game">Choose game</label><h1><select id="game" aria-label="Choose game"></select></h1><p id="description"></p></div><div class="scores"><div><small id="scoreLabel">Score</small><b id="score">0</b></div><div><small>Time</small><b id="time">–</b></div><div id="secondScore" hidden><small>P2 · Right</small><b id="score2">0</b></div><div id="personalBest"><small>Best</small><b id="best">0</b></div></div></section>
 <section class="arena" aria-label="Game play area">
 <canvas id="canvas"></canvas>
-<div id="overlay" class="overlay"><div class="panel"><h2 id="heading">How will you play?</h2><p id="instruction">Use your body with a camera, or try the game with your mouse or finger.</p><div class="actions"><button id="camera">Start camera</button><button id="demo" class="subtle">Touch / mouse</button><button id="calibrate" hidden>Calibrate arms</button><button id="play" hidden>Play</button></div></div></div>
+<div id="overlay" class="overlay"><div class="panel"><div class="ionOnly ionIntro"><span>The last signal</span>
+<svg role="img" aria-label="Ion Drift" viewBox="0 0 500 197" xmlns="http://www.w3.org/2000/svg">
+<g transform="translate(42 3) skewX(-12)" fill="#f0f9ff" fill-rule="evenodd">
+<path d="M0 0H27V87H0Z M59 0H133L150 17V70L133 87H59L42 70V17Z M75 22L68 29V58L75 65H117L124 58V29L117 22Z M166 0H198L250 53V0H276V87H246L192 33V87H166Z"/>
+<path fill="#ffac63" d="M0 101H86L105 120V169L86 188H0V139H27V166H71L78 159V130L71 123H0Z M119 101H208L224 117V144L207 160L231 188H198L175 161H146V188H119V139H193L198 134V127L193 122H119Z M241 101H268V188H241Z M285 101H373V123H285Z M285 139H359V160H312V188H285Z M383 101H471V123H441V188H414V123H383Z"/>
+</g></svg></div><h2 id="heading">How will you play?</h2><p id="instruction">Use your body with a camera, or try the game with your mouse or finger.</p><div id="workout" hidden>
+<div class="workFields"><label>Course<select id="course"></select></label><label>Rounds<select id="rounds"></select></label></div>
+<div id="workTimes"></div><div id="moveList"></div>
+<p>Warm up first. Leave room to move and stop if you feel pain. Camera cues are estimates.</p>
+</div><div class="actions"><button id="camera">Start camera</button><button id="demo" class="subtle">Touch / mouse</button><button id="calibrate" hidden>Calibrate arms</button><button id="play" hidden>Play</button></div></div>
+<div class="ionOnly ionIntro ionKeys" style="flex-direction:row"><kbd>W</kbd> Take off <kbd>A D</kbd> Steer <kbd>↑ ↓</kbd> Altitude <kbd>S</kbd> Brake <kbd>Space</kbd> Boost</div></div>
+<div class="ionOnly" id="ionPad" hidden><button data-key="a" aria-label="Steer left">◀</button><button data-key="d" aria-label="Steer right">▶</button><button data-key="up" aria-label="Climb">↑</button><button data-key="down" aria-label="Descend">↓</button><button data-key="s">Brake</button><button data-key="w">Thrust</button><button data-key="boost">Boost</button></div>
+<div id="ionPaused" class="ionOnly" hidden><h2>Flight paused</h2><p id="ionTips"></p><p>Match your altitude to each gate. Fly through blue, then gold.</p><div class="ionResumeActions"><button id="ionResume">Resume</button><button id="ionAbort">End flight</button></div></div>
 <div id="pause" class="pause" hidden>Tracking paused · Step into view</div>
 </section>
 <aside id="cameraPanel" hidden><video id="preview" autoplay playsinline muted></video><div id="camDetails"><strong id="metrics">Waiting for camera</strong><p id="calStatus">Calibration required</p></div></aside>
 <section id="hubPanel" hidden><div><strong>Play on a TV or another device</strong><p>Open this address on a device on the same Wi-Fi.</p><input id="hubAddress" readonly aria-label="Motion hub address"></div><button id="copy" class="subtle">Select link</button></section>
-<footer><button id="reset" class="subtle">Reset round</button><button id="stop" class="subtle" hidden>Stop camera / change mode</button><small>Clear a space around you before playing.</small></footer>
-</main><script>/*SCRIPT*/</script></body></html>
+<footer><button hidden id="workPause">Pause</button><button id="reset" class="subtle">Reset round</button><button id="stop" class="subtle" hidden>Stop camera / change mode</button><small>Clear a space around you before playing.</small></footer>
+</main><!--STUDIO--><script>/*SCRIPT*/</script></body></html>

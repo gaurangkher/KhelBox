@@ -136,7 +136,9 @@ final class CameraTracker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard session != nil, let buffer = CMSampleBufferGetImageBuffer(sample) else { return }
         let now = ProcessInfo.processInfo.systemUptime
-        if last > 0 && now - last < 0.05 { return }
+        // Allow 30 fps capture with a little scheduling jitter. AVFoundation
+        // already discards late frames while the two models are busy.
+        if last > 0 && now - last < 0.030 { return }
         var players: [[Joint]]
         var fingers: [[Joint]]?
         if let poseModel {
@@ -262,6 +264,7 @@ final class MotionHub {
 final class GameController: UIViewController, WKScriptMessageHandler, WKNavigationDelegate {
     private let store = PoseStore()
     private lazy var tracker = CameraTracker(store: store)
+    private let coach = AVSpeechSynthesizer()
     private var web: WKWebView!
     private var html = Data()
     private var hub: MotionHub?
@@ -280,8 +283,9 @@ final class GameController: UIViewController, WKScriptMessageHandler, WKNavigati
         view.addSubview(web)
         NSLayoutConstraint.activate([web.leadingAnchor.constraint(equalTo:view.safeAreaLayoutGuide.leadingAnchor),web.trailingAnchor.constraint(equalTo:view.safeAreaLayoutGuide.trailingAnchor),web.topAnchor.constraint(equalTo:view.safeAreaLayoutGuide.topAnchor),web.bottomAnchor.constraint(equalTo:view.bottomAnchor)])
         if let url = Bundle.main.url(forResource: "index", withExtension: "html"),
-           let bytes = try? Data(contentsOf: url), let string = String(data: bytes, encoding: .utf8) {
-            html = bytes; web.loadHTMLString(string, baseURL: Bundle.main.bundleURL)
+           let bytes = try? Data(contentsOf: url) {
+            html = bytes
+            web.loadFileURL(url, allowingReadAccessTo: url)
         }
         NotificationCenter.default.addObserver(self, selector:#selector(background), name:UIApplication.didEnterBackgroundNotification, object:nil)
         tracker.onFrame = { [weak self] pose in
@@ -296,6 +300,15 @@ final class GameController: UIViewController, WKScriptMessageHandler, WKNavigati
     }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, let action = message.body as? String else { return }
+        if action.hasPrefix("voice:") {
+            coach.stopSpeaking(at: .immediate)
+            let line = String(action.dropFirst(6))
+            guard !line.isEmpty, line.count < 200 else { return }
+            let prompt = AVSpeechUtterance(string: line)
+            prompt.voice = AVSpeechSynthesisVoice(language: "en-US")
+            coach.speak(prompt)
+            return
+        }
         if action == "start" { start() } else if action == "stop" { stop() }
     }
     private func call<T: Encodable>(_ fn: String, _ arg: T) {
@@ -330,6 +343,7 @@ final class GameController: UIViewController, WKScriptMessageHandler, WKNavigati
         UIApplication.shared.isIdleTimerDisabled = false
     }
     @objc private func background() {
+        coach.stopSpeaking(at: .immediate)
         if active { stop(); web.evaluateJavaScript("stop()", completionHandler: nil) }
     }
     deinit { NotificationCenter.default.removeObserver(self) }

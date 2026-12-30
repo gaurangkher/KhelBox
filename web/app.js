@@ -1,12 +1,178 @@
 const $=id=>document.getElementById(id),canvas=$('canvas'),ctx=canvas.getContext('2d');
 const touchOnly=window.khelboxTouchOnly===true, native=!!window.webkit?.messageHandlers?.khelbox, receiver=/^\/[a-f0-9]{12,32}\/$/.test(location.pathname);
 if(native)document.body.classList.add('native');
-let mode='none',frame=null,lastFrame=0,lanes=[],calPending=false,round=null,prev=performance.now(),pointer=[],epoch=0,stream=null,model=null,raf=0,best=0;
-let game, stroke = 0, handModel = null;
+let mode='none',frame=null,lastFrame=0,lanes=[],calPending=false,round=null,prev=performance.now(),pointer=[],epoch=0,stream=null,cameraSession=null,best=0;
+let game, flight, stroke = 0;
+let workoutPaused=false;
+// Decode only when an interval session starts. The same buffer loops offline
+// in the browser, native web views and the packaged desktop app.
+function workoutMusic(){
+  const toggle=$('beatToggle'),slider=$('beatLevel');
+  let ac,gain,source,buffer,loading,playing=false,enabled=true,offset=0,started=0,rest=false,ducked=false;
+  function level(){
+    if(gain)gain.gain.setTargetAtTime(Number(slider.value)/100*(rest ? .43 : 1)*(ducked ? .23 : 1),ac.currentTime,.16);
+  }
+  function stop(reset=false){
+    playing=false;
+    if(source){
+      offset=(offset+ac.currentTime-started)%buffer.duration;
+      source.stop();source.disconnect();source=null;
+      toggle.dataset.playing='false';
+    }
+    if(reset)offset=0;
+  }
+  function play(){
+    if(!enabled||playing||!round?.playing||!game.courses||workoutPaused||document.hidden)return;
+    playing=true;
+    try{
+      if(!ac){
+        ac=new AudioContext();
+        gain=ac.createGain();gain.gain.value=0;gain.connect(ac.destination);
+      }
+      ac.resume().catch(failed);
+      if(buffer)start();
+      else if(!loading){
+        const bytes=Uint8Array.from(atob('/*BEAT*/'),v=>v.charCodeAt(0));
+        loading=ac.decodeAudioData(bytes.buffer).then(data=>{buffer=data;start()}).catch(failed);
+      }
+    }catch{failed()}
+  }
+  function start(){
+    if(!playing||source)return;
+    source=ac.createBufferSource();source.buffer=buffer;source.loop=true;
+    source.connect(gain);level();started=ac.currentTime;source.start(0,offset);
+    toggle.dataset.playing='true';
+  }
+  function failed(){
+    stop();loading=null;enabled=false;toggle.textContent='Retry music';toggle.setAttribute('aria-pressed','false');
+  }
+  function setEnabled(value){
+    enabled=value;toggle.textContent=enabled?'♫ Music on':'♫ Music off';
+    toggle.setAttribute('aria-pressed',String(enabled));
+    if(enabled)play();else stop();
+  }
+  toggle.onclick=()=>{if(!enabled&&!Number(slider.value))slider.value=35;setEnabled(!enabled);level()};
+  slider.oninput=()=>{setEnabled(Number(slider.value)>0);level()};
+  return {play,stop,duck(value){ducked=value;level()},sync(active,recovery){
+    if(rest!==recovery){rest=recovery;level()}
+    if(!active)stop();else play();
+  }};
+}
+let soundtrack;
+function voiceCoach(){
+  const button=$('voiceToggle'),speech=window.speechSynthesis;
+  const bridge=window.TempoSpeech;
+  const supported=native||bridge||speech&&window.SpeechSynthesisUtterance;
+  let enabled=!!supported,current=null,timeout;
+  function status(){
+    button.textContent=enabled?'Voice on':supported?'Voice off':'No voice';
+    button.disabled=!supported;
+    button.setAttribute('aria-pressed',String(enabled));
+  }
+  function finish(){
+    clearTimeout(timeout);current=null;soundtrack.duck(false);
+  }
+  function stop(){
+    if(!current)return;
+    finish();
+    if(native)send('voice:');
+    else if(bridge)bridge.speak('');
+    else speech.cancel();
+  }
+  function failed(){
+    finish();enabled=false;status();
+    button.textContent='Retry voice';
+    button.title='Check for an installed English speech voice';
+  }
+  function speak(line){
+    if(!enabled||!line||document.hidden)return;
+    stop();
+    const token=current={};
+    soundtrack.duck(true);
+    const done=()=>{if(token===current)finish()};
+    timeout=setTimeout(done,Math.max(2000,450+line.split(' ').length*420));
+    try{
+      if(native)return send('voice:'+line);
+      if(bridge)return bridge.speak(line);
+      const msg=new SpeechSynthesisUtterance(line);
+      msg.lang='en-US';msg.rate=1.02;
+      const local=speech.getVoices().find(v=>v.localService&&/^en[-_]/i.test(v.lang));
+      if(local)msg.voice=local;
+      msg.onend=done;
+      msg.onerror=()=>{if(token===current)failed()};
+      token.msg=msg;
+      speech.speak(msg);
+    }catch{failed()}
+  }
+  window.tempoSpeechError=failed;
+  button.onclick=()=>{
+    enabled=!enabled;status();
+    if(enabled)speak('Voice coach on.');else stop();
+  };
+  status();
+  return {speak,stop};
+}
+let speaker;
+
+
+function planOptions(){
+  return {course:Number($('course').value),rounds:Number($('rounds').value),guided:mode==='demo'};
+}
+function workClock(seconds){return Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')}
+function updatePlan(defaults=false){
+  const c=game.courses[Number($('course').value)];
+  if(defaults)$('rounds').value=String(c.rounds);
+  const seconds=c.seconds*Number($('rounds').value)+6;
+  $('workTimes').textContent=Math.floor(seconds/60)+'m '+seconds%60+'s   ·   '+c.work+'s work   /   '+c.rest+'s recovery';
+  $('moveList').textContent=c.moves.join('   •   ');
+  $('time').textContent=workClock(seconds);
+}
+function setupWorkout(){
+  const active=!!game.courses;
+  $('stop').textContent=active?'Change mode':'Stop camera / change mode';
+  document.body.classList.toggle?.('tempo',active);
+  $('workout').hidden=!active;
+  $('beatPanel').hidden=!active;
+  if(active){soundtrack??=workoutMusic();speaker??=voiceCoach()}
+  if(!active){
+    if(!flight?.active){$('demo').textContent='Touch / mouse';$('camera').textContent='Start camera'}
+    return;
+  }
+  $('course').replaceChildren(...game.courses.map((c,i)=>new Option(c.name,String(i))));
+  $('rounds').replaceChildren(...Array.from({length:8},(_,i)=>new Option(String(i+1),String(i+1))));
+  $('course').onchange=()=>updatePlan(true);
+  $('rounds').onchange=()=>updatePlan();
+  updatePlan(true);
+}
+function pauseWorkout(value){
+  workoutPaused=value;
+  if(value)arcade.clearInput();
+  $('workPause').textContent=value?'Resume':'Pause';
+  if(game?.courses && round?.playing){
+    if(value){soundtrack.stop();speaker.stop()}else soundtrack.play();
+    if(value)show('Circuit paused','Resume when you are ready.');
+    else $('overlay').hidden=true;
+    prev=performance.now();
+  }
+}
+$('workPause').onclick=()=>pauseWorkout(!workoutPaused);
+
 const pointerPath = [];
+const studioKey = 'khelbox-studio-library-v1';
+const studioLibrary = new Map();
+try {
+  const saved = JSON.parse(localStorage.getItem(studioKey) || '[]');
+  for (const {id,code} of saved.slice(0,100)) {
+    try { arcade.addProject(id,code); studioLibrary.set(id,code) } catch {}
+  }
+} catch {}
 for (const entry of arcade.catalog) $('game').add(new Option(entry.title, entry.id));
 function selectGame(id) {
+  if((id==='ion-drift'||id==='tempo-circuit') && mode==='demo')stop();
   game = arcade.catalog.find(entry => entry.id === id);
+  if(game.id==='ion-drift') flight??=flightDeck();
+  flight?.select(game.id==='ion-drift');
+  setupWorkout();
   $('game').value = game.id;
   document.title = 'KhelBox | ' + game.title;
   $('description').textContent = game.description;
@@ -18,7 +184,10 @@ function selectGame(id) {
 function bestKey() {
   return game.id === 'star-garden' ? 'khelbox-best' : 'khelbox-best-' + game.id;
 }
-$('game').onchange = () => selectGame($('game').value);
+$('game').onchange = () => {
+  selectGame($('game').value);
+  try {history.replaceState(null,'',location.pathname+location.search+'#'+game.id)} catch {}
+};
 function send(action){window.webkit.messageHandlers.khelbox.postMessage(action)}
 function fresh() {
   return frame && frame.ageMs + performance.now() - lastFrame < 800;
@@ -26,9 +195,9 @@ function fresh() {
 function tracking() {
   return fresh() && (game.bodyTracking ? arcade.tracker.poses.some(Boolean) : lanes.some(points => points.length));
 }
-function updatePlayers() {
+function updatePlayers(sampleMs) {
   const {detected, lanes: next} = arcade.tracker.observe(
-    frame.points, frame.secondPoints, calPending, frame.handPoints, frame.imageAspect);
+    frame.points, frame.secondPoints, calPending, frame.handPoints, frame.imageAspect, sampleMs);
   const changed = next.length !== lanes.length;
   lanes = next;
   const status = detected === 2 ? '2 players' : detected ? '1 player' : 'Waiting for player';
@@ -44,14 +213,62 @@ function clearPlayers() {
   calPending = false;
   $('calStatus').textContent = 'Calibration required';
 }
-function show(title,body){$('heading').textContent=title;$('instruction').textContent=body;$('overlay').hidden=false}
+function show(title,body){
+  if(flight?.active)document.body.classList.remove('ionMenu');
+  $('heading').textContent=title;$('instruction').textContent=body;$('overlay').hidden=false}
 function buttons(){ $('camera').hidden=mode!=='none'||receiver||touchOnly; $('demo').hidden=mode!=='none'; $('calibrate').hidden=!['camera','hub'].includes(mode);$('play').hidden=mode==='none';$('play').disabled=mode!=='demo'&&!tracking();$('stop').hidden=mode==='none'||(receiver&&mode==='hub'); }
-function accept(f){if(f.version!==1||!Array.isArray(f.points))return;frame=f;lastFrame=performance.now();if(fresh())updatePlayers();$('metrics').textContent=`${Number(f.fps||0).toFixed(1)} FPS · ${f.inferenceMs||0} ms inference`;}
+function accept(f,sampleMs=performance.now()) {
+  if (f.version !== 1 || !Array.isArray(f.points)) return;
+  if (mode === 'hub' && f.seq != null && f.seq === frame?.seq) return;
+  frame = f;
+  lastFrame = performance.now();
+  if (fresh()) updatePlayers(sampleMs);
+  else arcade.clearInput();
+  $('metrics').textContent = `${Number(f.fps||0).toFixed(1)} FPS · ${f.inferenceMs||0} ms inference`;
+}
 window.khelboxFrame=f=>{if(mode==='camera')accept(f)};
 window.khelboxStatus=s=>{$('metrics').textContent=s};
 window.khelboxFailure=s=>{if(mode==='camera'){stop();show('Camera unavailable',s)}};
 window.khelboxHub=url=>{if(mode!=='camera')return;$('hubAddress').value=url||'';$('hubPanel').hidden=!url};
+// A single control surface follows the active game. Camera play uses the
+// same movement axes, derived separately for each player's calibrated pose.
+let drivePanel;
+function travelControls(container) {
+  if(!drivePanel) {
+    const panel=document.createElement('div'), keys=new Set(), fingers=new Map();
+    panel.className='travel';
+    const codes={ArrowLeft:'a',ArrowRight:'d',ArrowDown:'s',ArrowUp:'w',KeyW:'w',KeyA:'a',KeyS:'s',KeyD:'d',KeyQ:'q',KeyE:'e'};
+    const reset=()=>{keys.clear();fingers.clear()};
+    window.addEventListener('blur',reset);
+    document.addEventListener('visibilitychange',reset);
+    for(const type of ['keydown','keyup']) window.addEventListener(type,e=>{
+      const key=codes[e.code];
+      if(!key||!panel.isConnected||e.metaKey||e.ctrlKey||e.altKey||['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName))return;
+      e.preventDefault();
+      if(type==='keydown')keys.add(key);else keys.delete(key);
+    });
+    for(const [key,text,name] of [['a','↶','Turn left'],['w','↑','Forward'],['s','↓','Back up'],['d','↷','Turn right']]) {
+      const b=document.createElement('button');b.type='button';b.setAttribute('aria-label',name);b.textContent=text;
+      b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);fingers.set(e.pointerId,key)};
+      b.onpointerup=b.onpointercancel=b.onlostpointercapture=e=>fingers.delete(e.pointerId);
+      panel.append(b);
+    }
+    drivePanel={panel,reset,read(){
+      const down=k=>Number(keys.has(k)||[...fingers.values()].includes(k));
+      return {walk:down('w')-down('s'),turn:down('d')-down('a'),strafe:down('e')-down('q')};
+    }};
+  }
+  drivePanel.reset();container.append(drivePanel.panel);
+}
+function endTravel() {if(drivePanel){drivePanel.reset();drivePanel.panel.remove()}}
+
 function resetRound() {
+  speaker?.stop();
+  soundtrack?.stop(true);
+  workoutPaused=false;
+  $('workPause').hidden=true;
+  document.body.classList.remove?.('working','guided');
+  endTravel();
   round = null;
   const duo = lanes.length === 2;
   $('secondScore').hidden = !duo;
@@ -74,76 +291,232 @@ function resetRound() {
     show('Ready to play?', calPending ? 'Play solo now, or have a second player stand beside you and stretch both arms out.' : game.instructions);
   } else show('Stretch both arms out', calPending ? 'Hold both arms horizontally. For two players, stand side by side.' : 'One or two players can calibrate side by side.');
   buttons();
+  if(flight?.active)flight.menu();
+  if(game.courses){
+    updatePlan();
+    $('demo').textContent='Follow along';
+    $('camera').textContent='Train with camera';
+    $('personalBest').hidden=true;
+    $('scoreLabel').textContent=duo?'P1 · Left':'Reps';
+    if(mode==='none')show('Choose your circuit',touchOnly?'Follow the timed coach without scoring.':'Camera counts reps for one or two. Follow along runs without scoring.');
+    if(mode==='demo')show('Follow along','Animated coach and timer only. Change mode to enable camera feedback.');
+    if(duo)show('Two players ready','Stay on your sides. Each player gets individual cues and reps count toward a team total.');
+  }
 }
 function begin() {
   if (mode !== 'demo' && !tracking()) return;
   calPending = false;
-  round = arcade.start(game.id, lanes.length || 1);
+  round = arcade.start(game.id, lanes.length || 1,game.courses?planOptions():undefined);
+  if(game.courses){
+    document.body.classList.add('working');
+    document.body.classList.toggle('guided',mode==='demo');
+    $('workPause').hidden=false;
+    pauseWorkout(false);
+    speaker.speak(round.voice);
+    $('connection').textContent=mode==='demo'?'Guided session':$('connection').textContent;
+  }
+  if(flight?.active) flight.start();
+  else if(game.roaming && mode==='demo') travelControls(canvas.parentElement);
   pointer = [];
   pointerPath.length = 0;
   $('score').textContent = 0;
   $('score2').textContent = 0;
-  $('time').textContent = game.duration;
+  $('time').textContent = game.courses?workClock(round.remaining):round.remaining;
   $('overlay').hidden = true;
   prev = performance.now();
 }
-function stop(){epoch++;cancelAnimationFrame(raf);stream?.getTracks().forEach(t=>t.stop());stream=null;$('preview').srcObject=null;handModel?.close();handModel=null;model?.close();model=null;if(native&&mode==='camera')send('stop');mode='none';frame=null;clearPlayers();pointer=[];round=null;$('cameraPanel').hidden=true;$('hubPanel').hidden=true;$('preview').hidden=false;$('connection').textContent='Choose a controller';$('calStatus').textContent='Calibration required';resetRound()}
+function stop(){epoch++;cameraSession?.close();cameraSession=null;stream?.getTracks().forEach(t=>t.stop());stream=null;$('preview').srcObject=null;if(native&&mode==='camera')send('stop');mode='none';frame=null;clearPlayers();pointer=[];round=null;$('cameraPanel').hidden=true;$('hubPanel').hidden=true;$('preview').hidden=false;$('connection').textContent='Choose a controller';$('calStatus').textContent='Calibration required';resetRound()}
+// The same detectors run inside a worker or directly on older browsers.
+async function loadDetector({base, poseURL, handURL}) {
+  const {FilesetResolver, PoseLandmarker, HandLandmarker} = await import(base+'/vision_bundle.mjs');
+  const files = await FilesetResolver.forVisionTasks(base+'/wasm');
+  const options = modelAssetPath => ({baseOptions:{modelAssetPath,delegate:'CPU'},runningMode:'VIDEO'});
+  const body = await PoseLandmarker.createFromOptions(files,{...options(poseURL),numPoses:2});
+  let hands, capacity = 2;
+  try { hands = await HandLandmarker.createFromOptions(files,{...options(handURL),numHands:4}) }
+  catch (error) { console.warn('Hand model unavailable, using body landmarks', error) }
+  return {
+    async detect(image,time,players) {
+      // Searching for a missing second player forces extra detection passes.
+      // Restore full capacity between rounds so another player can calibrate.
+      if (capacity !== players) {
+        await body.setOptions({numPoses:players});
+        await hands?.setOptions({numHands:2*players});
+        capacity = players;
+      }
+      const [points = [],secondPoints] = cameraJoints(body.detectForVideo(image,time));
+      let handPoints;
+      if (hands) {
+        try { handPoints = cameraJoints(hands.detectForVideo(image,time),true,true) }
+        catch (error) {
+          console.warn('Hand tracking stopped, keeping body tracking', error);
+          hands.close();
+          hands = null;
+        }
+      }
+      return {points,secondPoints,handPoints};
+    },
+    close() { hands?.close(); body.close() }
+  };
+}
+
+function cameraWorker() {
+  let detector;
+  self.onmessage = async ({data}) => {
+    try {
+      if (data.config) {
+        detector = await loadDetector(data.config);
+        self.postMessage({ready:true});
+      } else {
+        self.postMessage(await detector.detect(data.image,data.time,data.players));
+      }
+    } catch (error) {
+      self.postMessage({error:String(error)});
+    } finally {
+      data.image?.close();
+    }
+  };
+}
+
+function runTracking(video) {
+  const absolute = path => new URL(path,location.href).href;
+  const config = {
+    base:absolute('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/').slice(0,-1),
+    poseURL:absolute('https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task'),
+    handURL:absolute('https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task')
+  };
+  let worker, detector, timer, callback, closed = false;
+  let lastVideo = -1, started = 0, seq = 0, fps = 0, busy = false, pending = false;
+  const videoClock = typeof video.requestVideoFrameCallback === 'function';
+  function schedule() {
+    callback = videoClock ? video.requestVideoFrameCallback(onFrame) : requestAnimationFrame(onFrame);
+  }
+  function cancel() {
+    if (callback == null) return;
+    if (videoClock) video.cancelVideoFrameCallback(callback);
+    else cancelAnimationFrame(callback);
+    callback = null;
+  }
+  function onFrame() {
+    if (closed) return;
+    schedule();
+    if (video.readyState < 2 || (!videoClock && video.currentTime === lastVideo)) return;
+    lastVideo = video.currentTime;
+    if (busy) pending = true;
+    else sample();
+  }
+  function ready() {
+    if (!round?.playing) show('Stretch both arms out','Stand alone or side by side, then select Calibrate arms.');
+    schedule();
+  }
+  function finish(result) {
+    if (closed) return;
+    accept({...result, version:1, seq:++seq, ageMs:0, fps,
+      inferenceMs:Math.round(performance.now()-started), imageAspect:video.videoWidth/video.videoHeight},started);
+    busy = false;
+    if (pending) sample();
+  }
+  // One in-flight frame at most. Always read the newest camera image instead
+  // of building up an inference backlog on a slow device.
+  async function sample() {
+    pending = false;
+    busy = true;
+    const time = performance.now();
+    if (started) {
+      const current = 1000/Math.max(1,time-started);
+      fps = fps ? .85*fps + .15*current : current;
+    }
+    started = time;
+    const players = game.smoothSwipes && round?.playing && !round.second ? 1 : 2;
+    try {
+      if (!worker) return finish(await detector.detect(video,time,players));
+      const image = await createImageBitmap(video);
+      if (closed || !worker) { image.close(); return }
+      worker.postMessage({image,time,players},[image]);
+    } catch (error) {
+      if (closed) return;
+      if (worker) fallback(error);
+      else { stop(); show('Tracking stopped',String(error)) }
+    }
+  }
+  async function fallback(error) {
+    if (closed) return;
+    clearTimeout(timer);
+    cancel();
+    busy = pending = false;
+    worker?.terminate();
+    worker = null;
+    if (error) console.warn('Using main-thread tracking',error);
+    try {
+      const local = await loadDetector(config);
+      if (closed) { local.close(); return }
+      detector = local;
+      ready();
+    } catch (error) {
+      if (!closed) { stop(); show('Camera unavailable',String(error)) }
+    }
+  }
+  if (typeof Worker === 'function' && typeof OffscreenCanvas === 'function' && typeof createImageBitmap === 'function') {
+    // Keep the standalone web page self-contained. Only bundled code runs here.
+    const source = [cameraJoints.toString(),loadDetector.toString(),'('+cameraWorker.toString()+')()'];
+    let url;
+    try {
+      url = URL.createObjectURL(new Blob(source,{type:'text/javascript'}));
+      worker = new Worker(url);
+      worker.onmessage = ({data}) => {
+        if (closed || !worker) return;
+        if (data.error) fallback(data.error);
+        else if (data.ready) { clearTimeout(timer); ready() }
+        else finish(data);
+      };
+      worker.onerror = event => { if (worker) fallback(event.message) };
+      timer = setTimeout(() => fallback('Worker startup timed out'),30000);
+      worker.postMessage({config});
+    } catch (error) { fallback(error) }
+    finally { if (url) URL.revokeObjectURL(url) }
+  } else fallback();
+  return {
+    get background() { return !!worker },
+    close() {
+      closed = true;
+      clearTimeout(timer);
+      cancel();
+      worker?.terminate();
+      detector?.close();
+    }
+  };
+}
 async function startCamera(){
  stop();mode='camera';const id=epoch;$('cameraPanel').hidden=false;$('preview').hidden=native;buttons();show('Getting the camera ready','Allow camera access, then step back so your shoulders and wrists are visible.');
  if(native){send('start');show('Stretch both arms out','Stand alone or side by side, then select Calibrate arms.');return}
  if(!navigator.mediaDevices?.getUserMedia){stop();show('Camera needs HTTPS','Open KhelBox using HTTPS or localhost, or use touch / mouse.');return}
  try{
-  const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{width:{ideal:640},height:{ideal:480},facingMode:'user'}});if(id!==epoch){s.getTracks().forEach(t=>t.stop());return}stream=s;$('preview').srcObject=s;await $('preview').play();
+  const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{width:{ideal:640},height:{ideal:480},facingMode:'user'}});if(id!==epoch){s.getTracks().forEach(t=>t.stop());return}stream=s;$('preview').srcObject=s;await $('preview').play();if(id!==epoch)return;
   $('metrics').textContent='Loading motion model…';
-  const base='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21';
-  const {FilesetResolver,PoseLandmarker,HandLandmarker}=await import(base+'/vision_bundle.mjs');
-  const files=await FilesetResolver.forVisionTasks(base+'/wasm');
-  const m=await PoseLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',delegate:'CPU'},runningMode:'VIDEO',numPoses:2});
-  if (id !== epoch) { m.close(); return }
-  model = m;
-  $('metrics').textContent = 'Loading hand model…';
-  const handOptions = {
-    baseOptions: {modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task', delegate:'CPU'},
-    runningMode:'VIDEO', numHands:4
-  };
-  let detector = null;
-  try { detector = await HandLandmarker.createFromOptions(files, handOptions) }
-  catch (error) { console.warn('Hand model unavailable, using body landmarks', error) }
-  if (id !== epoch) { detector?.close(); return }
-  handModel = detector;
-  show('Stretch both arms out','Stand alone or side by side, then select Calibrate arms.');
-  let lastVideo = -1, lastInference = 0, seq = 0, fps = 0;
-  const loop = now => {
-    if (id !== epoch) return;
-    try {
-      const video = $('preview');
-      if (video.readyState >= 2 && video.currentTime !== lastVideo && now-lastInference >= 50) {
-        lastVideo = video.currentTime;
-        const t = performance.now();
-        const [points = [], secondPoints] = cameraJoints(m.detectForVideo(video,t));
-        let handPoints;
-        if (handModel) {
-          try { handPoints = cameraJoints(handModel.detectForVideo(video,t), true, true) }
-          catch (error) {
-            console.warn('Hand tracking stopped, keeping body tracking', error);
-            handModel.close();
-            handModel = null;
-          }
-        }
-        fps = lastInference ? .85*fps + .15*1000/(now-lastInference) : 0;
-        lastInference = now;
-        accept({version:1, seq:++seq, ageMs:0, fps, inferenceMs:Math.round(performance.now()-t),
-          points, secondPoints, handPoints, imageAspect:video.videoWidth/video.videoHeight});
-      }
-      raf = requestAnimationFrame(loop);
-    } catch (error) {
-      if (id === epoch) { stop(); show('Tracking stopped', String(error.message || error)) }
-    }
-  };
-  raf = requestAnimationFrame(loop);
+  cameraSession = runTracking($('preview'));
  }catch(e){if(id===epoch){stop();show('Camera unavailable',e.name==='NotAllowedError'?'Allow camera access in browser settings, then retry.':String(e.message||e))}}
 }
-async function pollHub(){const id=epoch;while(mode==='hub'&&id===epoch){const c=new AbortController(),t=setTimeout(()=>c.abort(),900);try{const r=await fetch('pose',{cache:'no-store',signal:c.signal});if(!r.ok)throw Error('Disconnected');const f=await r.json();if(id===epoch)accept(f)}catch{if(id===epoch){frame=null;$('connection').textContent='Motion hub disconnected'}}finally{clearTimeout(t)}await new Promise(r=>setTimeout(r,50))}}
+async function pollHub() {
+  const id = epoch;
+  while (mode === 'hub' && id === epoch) {
+    const start = performance.now(), controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(),900);
+    try {
+      const response = await fetch('pose',{cache:'no-store',signal:controller.signal});
+      if (!response.ok) throw Error('Disconnected');
+      const data = await response.json();
+      if (id === epoch) accept(data);
+    } catch {
+      if (id === epoch) {
+        frame = null;
+        arcade.clearInput();
+        $('connection').textContent = 'Motion hub disconnected';
+      }
+    } finally { clearTimeout(timeout) }
+    const delay = frame ? Math.max(0,1000/30 - (performance.now()-start)) : 250;
+    await new Promise(resolve => setTimeout(resolve,delay));
+  }
+}
 $('camera').onclick=startCamera;$('demo').onclick=()=>{stop();mode='demo';$('connection').textContent='Touch / mouse mode';buttons();begin()};$('play').onclick=begin;$('reset').onclick=()=>mode==='none'?stop():resetRound();$('stop').onclick=()=>{stop();if(receiver)connectReceiver()};$('calibrate').onclick=()=>{clearPlayers();
   calPending = true;
   resetRound();
@@ -176,7 +549,7 @@ for (const event of ['pointerup','pointercancel','pointerleave','lostpointercapt
     }
   });
 }
-function drawShape(shape, w, h) {
+function drawShape(shape, w, h, ctx = canvas.getContext('2d')) {
   const {type, x, y, radius, color, glow = 0} = shape;
   if (type === 'mesh') {
     ctx.save();
@@ -226,6 +599,7 @@ function drawShape(shape, w, h) {
   ctx.shadowBlur = 0;
 }
 function render(now){
+ if (!$('studio').hidden && document.body.classList.contains?.("editing")) { prev=now; requestAnimationFrame(render); return }
  const dt=document.hidden?0:(now-prev)/1000;prev=now;const rect=canvas.getBoundingClientRect(),dpr=Math.min(devicePixelRatio,2),w=Math.round(rect.width*dpr),h=Math.round(rect.height*dpr);if(w<1||h<1){requestAnimationFrame(render);return}if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
  $('play').disabled = mode !== 'demo' && !tracking();
  const duo = lanes.length === 2;
@@ -235,21 +609,31 @@ function render(now){
  if (game.decorations !== false) for(let i=0;i<34;i++){let x=(i*137.5%100)/100*w,y=(i*37.1%100)/100*h;ctx.fillStyle=i%3?'#8cbd771f':'#f4d98e28';ctx.beginPath();ctx.ellipse(x,y,w*.018,h*.012,i,0,Math.PI*2);ctx.fill()}
  $('pause').hidden=!(round?.playing&&mode!=='demo'&&!tracking());
  if (round?.playing && (document.hidden || (mode !== 'demo' && !tracking()))) arcade.clearInput();
- if(round?.playing){
+ if(game.courses&&round?.playing&&mode!=='demo'&&!tracking())speaker.stop();
+ if(game.courses&&round?.playing)soundtrack.sync(!workoutPaused&&!document.hidden&&(mode==='demo'||tracking()),round.shapes[0]?.recovery===true);
+ if(round?.playing&&!flight?.paused&&!workoutPaused){
   if (mode === 'demo' || tracking()) {
-    round = arcade.tick(dt, inputs[0] || [], boardWidth/h, inputs[1] || [], pointerPath);
+    round = arcade.tick(dt, inputs[0] || [], boardWidth/h, inputs[1] || [], pointerPath,flight?.active?flight.drive():drivePanel?.read());
+    if(round.voice)speaker.speak(round.voice);
     pointerPath.length = 0;
     $('score').textContent = round.score;
     if (duo) $('score2').textContent = round.second.score;
-    $('time').textContent = Math.ceil(round.remaining);
+    $('time').textContent = game.courses?workClock(Math.ceil(round.remaining)):Math.ceil(round.remaining);
   }
   if (!round.playing) {
-    if (!duo) {
+    endTravel();
+    if (!duo && !game.courses) {
       best = Math.max(best, round.score);
       $('best').textContent = best;
-      try { localStorage.setItem(bestKey(), best) } catch {}
+      if (!$('game').disabled) { try { localStorage.setItem(bestKey(), best) } catch {} }
     }
-    show('Round complete!', round.message);
+    if(game.courses){
+      soundtrack.stop(true);
+      $('workPause').hidden=true;
+      document.body.classList.remove('working','guided');
+    }
+    show(game.courses?'Circuit complete':'Round complete!', round.message);
+    if(flight?.active)flight.finish();
   }
  }
  if (duo) {
@@ -265,16 +649,19 @@ function render(now){
      ctx.beginPath();
      ctx.rect(0, 0, boardWidth, h);
      ctx.clip();
+   }
+   if(flight?.active)flight.paint(ctx,boardWidth,h,board,now,duo,i===1);
+   if(duo){
      ctx.fillStyle = tint;
      ctx.fillRect(0, 0, boardWidth, h * .01);
-     if (round?.playing && tracking() && (game.bodyTracking ? !arcade.tracker.poses[i] : !inputs[i]?.length)) {
+     if (!game.courses && round?.playing && tracking() && (game.bodyTracking ? !arcade.tracker.poses[i] : !inputs[i]?.length)) {
        ctx.font = 'bold ' + Math.min(h * .045, boardWidth * .065) + 'px system-ui';
        ctx.textAlign = 'center';
        ctx.fillText('P' + (i + 1) + ' · Step into view', boardWidth / 2, h * .08);
      }
    }
-   for (const shape of board?.shapes || []) drawShape(shape, boardWidth, h);
-   for (const p of inputs[i] || []) {
+   if(!flight?.active) for (const shape of board?.shapes || []) drawShape(shape, boardWidth, h, ctx);
+   for (const p of flight?.active||game.courses?[]:inputs[i] || []) {
      ctx.strokeStyle = tint;
      ctx.fillStyle = tint + '88';
      ctx.lineWidth = h * .004;
@@ -291,5 +678,9 @@ function connectReceiver(){mode='hub';$('connection').textContent='Connecting to
 const initialGame = arcade.catalog.find(entry => entry.id === location.hash?.slice(1));
 selectGame((initialGame || arcade.catalog[0]).id);
 if(receiver)connectReceiver();
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='camera')stop()});
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden&&mode==='camera')stop();
+  else if(document.hidden&&game.courses&&round?.playing)pauseWorkout(true);
+});
+window.addEventListener?.('pagehide',()=>{speaker?.stop();soundtrack?.stop()});
 if(!window.khelboxDev&&!native&&!receiver&&!touchOnly&&'serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});

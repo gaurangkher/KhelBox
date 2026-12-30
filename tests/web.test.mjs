@@ -146,3 +146,65 @@ test('Sky Harvest scores a calibrated wrist sweep and ignores re-entry after tra
   move(bounds.left, 940);
   assert.ok(h.el('score').textContent >= 10);
 });
+
+test('Sky Harvest processes only the latest pending image and restores two-player detection on reset', async () => {
+  const h = harness();
+  const video = h.el('preview');
+  let worker, onFrame, stopped = false, terminated = false;
+  const sent = [];
+  Object.assign(video, {
+    videoWidth:640, videoHeight:480, readyState:4, play:async () => {},
+    requestVideoFrameCallback(callback) { onFrame = callback; return 1 },
+    cancelVideoFrameCallback() { onFrame = null }
+  });
+  Object.assign(h.context, {
+    URL, Blob, setTimeout, clearTimeout, OffscreenCanvas:class {},
+    createImageBitmap:async v => ({index:v.index}),
+    Worker:class {
+      constructor() { worker = this }
+      postMessage(message) { sent.push(message) }
+      terminate() { terminated = true }
+    }
+  });
+  h.context.location.href = 'http://localhost:8080/';
+  h.context.navigator.mediaDevices = {getUserMedia:async () => ({
+    getTracks:() => [{stop() { stopped = true }}]
+  })};
+  h.el('game').value = 'sky-harvest';
+  h.el('game').onchange();
+  await h.el('camera').onclick();
+  assert.ok(sent.shift().config);
+  worker.onmessage({data:{ready:true}});
+  const capture = async index => {
+    video.index = index;
+    onFrame();
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  const points = Array(33).fill(null);
+  for (const [i,x] of [[11,.4],[12,.6],[15,.15],[16,.85]]) points[i] = {x,y:.4,confidence:1};
+  const respond = async () => {
+    worker.onmessage({data:{points}});
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  await capture(1);
+  assert.equal(sent.shift().players,2);
+  await respond();
+  h.el('calibrate').onclick();
+  h.el('play').onclick();
+  await capture(2);
+  await capture(3);
+  await capture(4);
+  assert.equal(sent.length,1);
+  assert.equal(sent.shift().players,1);
+  await respond();
+  assert.equal(sent.shift().image.index,4);
+  h.el('reset').onclick();
+  await respond();
+  await capture(5);
+  assert.equal(sent.shift().players,2);
+  h.el('stop').onclick();
+  await respond();
+  assert.ok(terminated && stopped);
+  assert.equal(onFrame,null);
+  assert.equal(h.el('connection').textContent,'Choose a controller');
+});

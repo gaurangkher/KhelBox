@@ -2,6 +2,7 @@ import {readFileSync, readdirSync, writeFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {resolve} from 'node:path';
 import vm from 'node:vm';
+import {projectCode,readProject} from '../web/projects.js';
 
 const root = new URL('../', import.meta.url);
 const read = path => readFileSync(new URL(path, root), 'utf8').replaceAll('\r\n', '\n');
@@ -12,6 +13,7 @@ export const validId = id => /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(id) &&
 // A private scope lets authors reuse helper names without a module loader on TV.
 export function bundleGame(id, source) {
   if (!validId(id)) throw Error(`Invalid game filename: ${id}.js (use lowercase words and hyphens)`);
+  source = source.replace("import {harvest3D} from '../web/harvest.js';", '');
   const declaration = /^export default\s+/m;
   if (!declaration.test(source)) throw Error(`${id}.js needs an export default object`);
   const entry = `{...(() => {\n${source.replace(declaration, 'return ')}\n})(), id: '${id}'}`;
@@ -63,12 +65,14 @@ export function validate(bundle) {
         throw Error('Expected title, description, instructions, positive whole seconds and two #RRGGBB background colors');
       }
       context.id = game.id;
+      // A user's high-detail static meshes can be expensive to project in a VM.
+      context.samples = game.roaming || game.hasModels ? 16 : 600;
       vm.runInContext(`{
         let frame = arcade.start(id);
         checkFrame(frame);
         checkFrame(arcade.tick(.05, [], .7));
         // Simulate up to 90 seconds, including the final result for short games.
-        for (let i = 0; frame.playing && i < 600; i++) {
+        for (let i = 0; frame.playing && i < samples; i++) {
           frame = arcade.tick(.15, [{x:.5, y:.5}], 16/9);
           checkFrame(frame);
         }
@@ -83,8 +87,10 @@ export function validate(bundle) {
 
 export function runtimeSource() {
   const geometry = read('web/geometry.js') + read('web/spatial.js');
-  const engine = read('web/engine.js').replace(/^import .* from '\.\/(geometry|spatial)\.js';$/gm, '');
-  return (geometry + engine).replace(/^export /gm, '');
+  const assets = read('web/harvest.js') + read('web/stage3d.js') + read('web/world.js') + read('web/projects.js');
+  const shared = assets.replace(/^import .* from '\.\/(harvest|stage3d|world)\.js';$/gm, '');
+  const engine = read('web/engine.js').replace(/^import .* from '\.\/(geometry|spatial|projects)\.js';$/gm, '');
+  return (geometry + shared + engine).replace(/^export /gm, '');
 }
 
 export function build() {
@@ -92,11 +98,18 @@ export function build() {
   // Preserve the original launch game regardless of new filenames.
   files.sort((a, b) => Number(b === 'star-garden.js') - Number(a === 'star-garden.js'));
   const entries = files.map(file => bundleGame(file.slice(0, -3), read('games/' + file)));
+  for (const file of readdirSync(new URL('games/',root)).sort().filter(name => name.endsWith('.kbox'))) {
+    const id = file.slice(0,-5);
+    if (!validId(id) || files.includes(id+'.js')) throw Error('Invalid or duplicate game name: '+file);
+    const code = projectCode(readProject(read('games/'+file)));
+    entries.push('projectGame('+JSON.stringify(id)+','+JSON.stringify(code)+')');
+  }
   const engine = runtimeSource();
   const bundle = `"use strict";\n${engine}\nvar arcade = createArcade([\n${entries.join(',\n')}\n]);\n`;
   validate(bundle);
-  const script = (bundle + read('web/app.js')).replace(/<\/script/gi, '<\\/script');
-  const html = read('web/template.html').replace('/*STYLE*/', () => read('web/style.css'))
+  const script = (bundle + read('web/models.js').replace(/^export /gm,'') + read('web/flight.js') + read('web/app.js').replace('/*BEAT*/',readFileSync(new URL('web/tempo.mp3',root)).toString('base64')) + '\n' + read('web/studio.js')).replace(/<\/script/gi, '<\\/script');
+  const html = read('web/template.html').replace('/*STYLE*/', () => read('web/style.css') + read('web/studio.css') + read('web/flight.css'))
+    .replace('<!--STUDIO-->', () => read('web/studio.html'))
     .replace('/*SCRIPT*/', () => script);
   return {
     'web/index.html': html,

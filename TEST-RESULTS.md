@@ -1,5 +1,44 @@
 # Verification
 
+## Tempo Circuit
+
+- All 79 Node tests passed, including nine workout tests covering animated exercise geometry, encouragement and form warnings. Simulated poses cover all four exercises, unequal arm heights, repeated knee lifts, knee alignment, loss of tracking, recovery, guided play and team scoring.
+- Voice tests covered solo milestones, exercise transitions, two simultaneous form errors, transient tracking errors and cooldowns between repeated cues. The packaged Mac app reported active speech and passed voice toggle checks. The browser showed the revised knee drive, squat and overhead reach demonstrations. Audio capture was unavailable for a mix review. The iOS source passed Swift parsing. Android native speech was not compiled locally.
+- The packaged Mac app verified soundtrack start, mute, resume and stop. The browser and packaged Mac app ran a one-round guided arms workout through course selection, launch, pause and resume. Apple TV sources passed type checking and the JavaScriptCore bridge counted a simulated overhead reach for only the active player on a two-player board.
+- Rebuilt iOS and Android game resources. Live exercise detection, feedback accuracy with two people in the room, and physical mobile and TV playback remain unverified.
+
+## Ion Drift
+
+- All 70 Node tests passed. The flight tests cover takeoff, altitude hold, flying over rocks, missing a relay at excessive height, landing and taking off again, steering, braking, boost recovery, impacts, the eclipse deadline, independent motion controls and successful rescues at three throttle settings.
+- Browser checks covered the launch and flight displays in portrait and landscape, crossing the first relay, pausing and ending a flight. The packaged macOS app passed launch, boost, scoring, climb, landing, pause, resume and exit checks. A browser flight reached 52 metres, landed and took off again.
+- Apple TV sources passed Swift type checking. The JavaScriptCore bridge scored 250 points at the first relay using simulated raised hands. The Android and iOS game assets were rebuilt. Live camera flight, touch hardware, Windows and physical TV playback still need device verification.
+
+## Custom models and free-roaming worlds
+
+- The shared build and all 60 Node tests passed. Coverage includes OBJ polygons and relative indices, GLB geometry, transforms and colors, malformed or oversized files, game code transfers, walking, turning, sidestepping, obstacles, pickups, hazards and completing a world.
+- In the browser, walking forward in Crystal Valley collected a crystal for 10 points. The packaged macOS app imported Beacon.obj and completed a world with the keyboard. A fresh app profile imported its game code, added it to the arcade, reloaded and completed it using the on-screen controls.
+- The Apple TV sources passed Swift type checking. The JavaScriptCore bridge loaded Beacon Trail and scored a pickup from simulated body and hand data. Windows, Android and iPhone file pickers, physical TV controls and live camera navigation still need device verification.
+
+## Studio 3D
+
+- The shared build and all 54 Node tests passed. New tests cover KB2 imports, projected depth, gravity, animated solids and cut halves, fast simultaneous palm swipes, two-player scores, reach, pinch, hazards and repeated lean and squat actions. The camera inputs in these tests are simulated.
+- Browser playtesting produced a 25-point two-fruit combo. A top-down drag changed a melon's depth from 4 to 7 and undo restored 4. The 3D draft survived a reload.
+- The packaged macOS arm64 app created a blank 3D draft, added a melon, changed its depth, started a simulated camera, returned to the draft, imported a shared copy and scored a slice. The tvOS sources passed a type check and the JavaScriptCore bridge imported a 3D game and rendered two halves after a swipe.
+- Live camera play, Windows and physical phone and TV testing remain open.
+
+## KhelBox Studio
+
+- The shared build passed all 48 Node tests. Studio coverage includes game codes, invalid imports, gestures, hazards, two-player scoring, library changes and bundling a `.kbox` game into every platform package.
+- In the browser, dragging an object, undoing the change, scoring during a playtest and adding Star Rush to the arcade worked. The arcade entry survived a reload.
+- The packaged macOS arm64 app passed a test that created a game from scratch, changed its score value, scored in both the editor and arcade, started and stopped a simulated camera, imported the shared code and checked persistence after reload.
+- The Apple TV JavaScriptCore bridge passed import, two-player scoring and removal checks. The iPhone and Apple TV sources passed Swift type checks. Full native builds are pending Xcode license acceptance and an Android SDK. Windows execution, physical phone and TV controls, and live camera play remain unverified.
+
+## Sky Harvest motion controls
+
+- All 43 Node tests passed, including independent jitter filtering, simultaneous palm reversals between draws, camera stalls, one-hand loss, worker scheduling and restoring multiplayer capacity. The JavaScriptCore test also scored a simultaneous two-fruit combo from three samples in one TV draw.
+- A local headless Chrome check used the two bundled models and a 20 fps simulated stream of a still image. During a 3.2-second solo Sky Harvest sample, background inference produced about 60 animation frames and 19 tracking updates per second. With the worker disabled, the same sample produced about 43 animation frames and 15 tracking updates per second. This measures local scheduling and throughput. It cannot establish real camera latency, accuracy on moving hands or performance on other devices.
+- The iPhone and Apple TV sources passed Swift type checks. Physical device testing remains open.
+
 ## 3D motion input
 
 - `npm run build` and `npm test` passed locally with 34 tests. Coverage includes wrist and finger depth alignment, changing player order, ambiguous hand matches, tracking loss, reach, pinch, shoulder lean and 2D fallback.

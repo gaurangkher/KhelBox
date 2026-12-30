@@ -3,10 +3,37 @@ import Foundation
 // Run the TV bridge on the macOS CI host using the simulator app's actual resource.
 @main struct ArcadeSmoke {
     static func main() {
-        let arcade = Arcade(source: URL(fileURLWithPath: CommandLine.arguments[1]))
+        let source = URL(fileURLWithPath: CommandLine.arguments[1])
+        let arcade = Arcade(source: source, defaults: nil)
         precondition(arcade.games.first?.id == "star-garden")
         precondition(arcade.games.contains { $0.id == "meteor-catch" })
         precondition(arcade.games.contains { $0.id == "sky-harvest" })
+        let code = "KB1.30.0050WW960.Pocket%20Star"
+        let count = arcade.games.count
+        precondition(arcade.addProject("invalid") == nil)
+        precondition(arcade.addProject(code) == count)
+        precondition(arcade.addProject(code) == count)
+        let project = arcade.games[count]
+        precondition(project.title == "Pocket Star")
+        arcade.start(project, players: 2)
+        arcade.tick(seconds: 0.05, hands: [], aspect: 0.9, second: [Hand(id: 15, x: 0.5, y: 0.5)])
+        precondition(arcade.round?.score == 0 && arcade.round?.second?.score == 10)
+        arcade.reset()
+        arcade.removeProject(project.id)
+        precondition(arcade.games.count == count)
+        print("JavaScriptCore passed Studio import, multiplayer scoring and removal")
+        precondition(arcade.addProject("KB2.45.214510WWC60456.TV%20Slice") == count)
+        let scene = arcade.games[count]
+        precondition(scene.title == "TV Slice")
+        arcade.start(scene)
+        for x in [0.1, 0.9] {
+            arcade.tick(seconds: 0.02, hands: [Hand(id: 15, x: x, y: 0.5)], aspect: 1.5)
+        }
+        precondition(arcade.round?.score == 10)
+        precondition(arcade.round!.shapes.filter { $0.type == .mesh && $0.radius != nil }.count == 2)
+        arcade.reset()
+        arcade.removeProject(scene.id)
+        print("JavaScriptCore passed Studio 3D import and slicing")
         func body(_ x: Double) -> [[String: Double]] {
             var points = Array(repeating: ["x": 0.0, "y": 0.0, "confidence": 0.0], count: 33)
             for (i, dx) in [(11,-0.05), (12,0.05), (15,-0.2), (16,0.2)] {
@@ -15,6 +42,54 @@ import Foundation
             return points
         }
         let left = body(0.25), right = body(0.75)
+        let tempo = arcade.games.first { $0.id == "tempo-circuit" }!
+        precondition(tempo.courses?.count == 4)
+        _ = arcade.observe(left, right, learning: true)
+        arcade.start(tempo, players: 2, course: 3)
+        precondition(arcade.round?.remaining == 276)
+        func reach(_ x: Double, raised: Bool) -> [[String:Double]] {
+            var points = body(x)
+            for i in [13,14,15,16] {
+                points[i]["confidence"] = 1
+                points[i]["x"] = x + (i % 2 == 0 ? 0.08 : -0.08)
+                points[i]["y"] = raised ? 0.22 : 0.6
+            }
+            return points
+        }
+        for raised in [false,true,false] {
+            let pair = arcade.observe(reach(0.25, raised: raised), reach(0.75, raised: false), learning: false)
+            for _ in 0..<45 { arcade.tick(seconds: 0.15, hands: pair[0], aspect: 0.8, second: pair[1]) }
+        }
+        precondition(arcade.round?.score == 1 && arcade.round?.second?.score == 0)
+        arcade.reset()
+        arcade.clearPlayers()
+        print("JavaScriptCore passed Tempo Circuit course selection and independent reps")
+        let example = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("examples/beacon-trail.kbox")
+        let worldCode = try! String(contentsOf: example, encoding: .utf8)
+        precondition(arcade.addProject(worldCode) == count)
+        let world = arcade.games[count]
+        precondition(world.title == "Beacon Trail" && world.bodyTracking == true)
+        var walker = body(0.5)
+        _ = arcade.observe(walker, [], learning: true)
+        arcade.start(world)
+        walker[15]["y"] = 0.28
+        let moving = arcade.observe(walker, [], learning: false)
+        for _ in 0..<10 { arcade.tick(seconds: 0.1, hands: moving[0], aspect: 1.6) }
+        precondition(arcade.round?.score == 10)
+        arcade.reset()
+        arcade.clearPlayers()
+        arcade.removeProject(world.id)
+        _ = arcade.observe(body(0.5), [], learning: true)
+        arcade.start(arcade.games.first { $0.id == "ion-drift" }!)
+        walker[16]["y"] = 0.28
+        let pilot = arcade.observe(walker, [], learning: false)
+        for _ in 0..<35 { arcade.tick(seconds: 0.1, hands: pilot[0], aspect: 1.6) }
+        precondition(arcade.round?.score == 250)
+        arcade.reset()
+        arcade.clearPlayers()
+        print("JavaScriptCore passed Ion Drift boost and first relay")
+        print("JavaScriptCore passed KB3 world import and motion navigation")
         let both = arcade.observe(right, left, learning: true)
         precondition(both.map { $0.count } == [2, 2])
         let one = arcade.observe(right, [], learning: false)
@@ -42,6 +117,28 @@ import Foundation
         arcade.start(arcade.games.first { $0.id == "pulse-reach" }!)
         arcade.tick(seconds: 0.15, hands: wrists[0], aspect: 1.5)
         precondition(arcade.round?.score == 10)
+
+        // Move both palms across separate fruit while the wrists stay below them.
+        arcade.start(arcade.games.first { $0.id == "sky-harvest" }!)
+        for _ in 0..<8 { arcade.tick(seconds: 0.1, hands: [], aspect: 1.5) }
+        let fruit = arcade.round!.shapes.filter { $0.type == .mesh && $0.radius != nil }.sorted { $0.x < $1.x }
+        precondition(fruit.count == 2)
+        var latest: [Hand] = []
+        for offset in [-0.12, 0.12, -0.12] {
+            var hands = [[[String: Double]]]()
+            for i in 0...1 {
+                let x = fruit[i].x + (i == 0 ? offset : -offset)
+                player[15+i]["x"] = 0.5 + (x-0.5)*0.4*1.14
+                player[15+i]["y"] = 0.4 + ((fruit[i].y+0.2)*1.06-0.48)*0.4
+                var hand = Array(repeating: player[15+i], count: 21)
+                for k in [5,9,13,17] { hand[k]["y"]! -= 0.4*1.06*0.4 }
+                hands.append(hand)
+            }
+            latest = arcade.observe(player, [], learning: false, hands: hands)[0]
+        }
+        // Both hands returned to their initial positions before the next TV draw.
+        arcade.tick(seconds: 0.02, hands: latest, aspect: 1.5)
+        precondition(arcade.round?.score == 25)
         arcade.clearPlayers()
         for game in arcade.games {
             arcade.start(game)

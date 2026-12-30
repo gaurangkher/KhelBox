@@ -9,3 +9,58 @@
 #secondScore small,#score2{color:#ffa66e}
 .scores small{white-space:nowrap}
 @media(max-height:520px) and (orientation:landscape){.overlay{overflow:auto;align-items:safe center;padding:4px}.actions button{min-height:38px;padding:8px 12px}}
+
+/* Tempo Circuit */
+body.tempo:not(.editing){--lime:#71ffd0;--muted:#afc5da;background:radial-gradient(ellipse at top right,#163f50,transparent 68%),#081222;color:#f4f8ff}
+.tempo .arena{border-color:#92cbff44;background:#09152c;min-height:480px}
+.tempo .overlay{background:repeating-radial-gradient(ellipse 60% 140% at 110% 90%,transparent 0 24px,#47f6dc1a 25px 26px),linear-gradient(124deg,#111e3b,#0a474c);backdrop-filter:none}
+.tempo .panel{background:#0a1528f5;padding:25px;max-width:540px;width:100%;border-color:#62849c77;text-align:left}
+.tempo .panel h2{letter-spacing:-.04em;font-size:clamp(25px,3vw,35px);margin:0}
+.tempo .panel p{max-width:none;font-size:15px;line-height:1.4;color:#b9ccdf;margin:9px 0 16px}
+.tempo .panel:before{content:'TEMPO   /   INTERVAL TRAINING';font:750 11px system-ui;display:block;color:#71ffd0;letter-spacing:.2em;margin-bottom:10px}
+.tempo .actions{justify-content:flex-start}
+.tempo .subtle{background:#193048;color:#e1efff}
+.tempo .scores>div{background:#17334b}
+.tempo #game option{background:#0b1b30}
+.workFields{display:grid;grid-template-columns:1fr 26%;gap:10px}
+.workFields label{font-size:13px;font-weight:700;color:#b8cfee}
+.workFields select{width:100%;display:block;border:1px solid #496079;border-radius:12px;padding:11px 8px;margin:6px 0 12px;background:#172943;font:700 16px system-ui;color:#fff}
+#workTimes{font-size:15px;font-weight:750;color:#71ffd0}
+#moveList{line-height:1.5;font-size:14px;margin:7px 0 14px;padding-bottom:13px;border-bottom:1px solid #243c55}
+#workout p{font-size:13px}
+.tempo.working #workout,.tempo.working .actions,.tempo.working #description,.tempo.guided .scores>div:first-child{display:none}
+.tempo.working .arena{min-height:0;aspect-ratio:16/9;max-height:70vh}
+.tempo.working #cameraPanel{display:none}
+.tempo.working footer{margin-top:10px}
+.tempo.working #pause{background:#0b1933}
+@media(max-width:740px){
+ .tempo .arena{min-height:520px}
+ .tempo .panel{padding:17px}
+ .tempo .title{margin-bottom:10px}
+ .tempo:not(.working) .scores{display:none}
+ .tempo:not(.working) #description{display:none}
+ .tempo.working .arena{aspect-ratio:1/1.12;min-height:0}
+ .tempo .actions button,.tempo footer button{font-size:14px;min-height:40px;padding:8px 11px}
+ .tempo #workTimes{font-size:14px}
+}
+@media(max-height:540px) and (orientation:landscape){
+ .tempo.working header,.tempo.working .title{display:none}
+ .tempo.working .arena{aspect-ratio:auto;height:78vh;max-height:78vh}
+ .tempo.working footer small{display:none}
+}
+#beatPanel{display:flex;gap:10px;align-items:center}
+#voiceToggle,#beatToggle{font-size:14px;padding:8px 13px;color:#68f9c6;background:#11243a;border:1px solid #477480;min-height:36px}
+#voiceToggle[aria-pressed=false],#beatToggle[aria-pressed=false]{color:#c3cdde}
+#beatLevel{width:82px;accent-color:#68f9c6;cursor:pointer}
+.tempo.working .title h1{font-size:30px}
+@media(max-width:820px){
+ .tempo #connection{display:none}
+ .tempo header{gap:6px;flex-wrap:wrap;justify-content:space-between}
+ .tempo #beatPanel{gap:4px}
+ .tempo #beatLevel{width:62px}
+ .tempo header button,.tempo #voiceToggle,.tempo #beatToggle{font-size:12px;padding:5px 8px}
+}
+@media(max-width:560px){
+ .tempo header .brand{font-size:0;gap:0}
+ .tempo header .mark{font-size:18px}
+}

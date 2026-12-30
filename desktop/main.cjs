@@ -28,7 +28,7 @@ async function serveGame(request) {
     const bytes = await readFile(path.join(__dirname, 'build/game', url.pathname));
     return new Response(bytes, { headers: {
       'Content-Type': type,
-      'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-src 'none'"
+      'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-src 'none'"
     } });
   } catch {
     return new Response(null, { status: 404 });
@@ -50,9 +50,9 @@ app.whenReady().then(() => {
   protocol.handle('khelbox', serveGame);
   const ses = session.defaultSession;
   ses.setPermissionCheckHandler((contents, permission, origin, details) =>
-    contents?.getURL() === home && permission === 'media' && details.mediaType === 'video');
+    contents?.getURL().split('#')[0] === home && permission === 'media' && details.mediaType === 'video');
   ses.setPermissionRequestHandler((contents, permission, respond, details) =>
-    respond(contents.getURL() === home && permission === 'media' &&
+    respond(contents?.getURL().split('#')[0] === home && permission === 'media' &&
       details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'video'));
   openGame();
   app.on('activate', () => {

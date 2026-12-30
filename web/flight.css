@@ -1,0 +1,120 @@
+.ionOnly {display:none}
+body.ion:not(.editing) {background:#05091a;--lime:#ffb16a;--muted:#c1d4ea;font-family:system-ui,sans-serif}
+.ion:not(.editing) .ionOnly{display:flex}
+.ion header {position:absolute;z-index:4;inset:0 0 auto;gap:10px;border:0;background:linear-gradient(#070d22b8,transparent);padding:18px 3.3vw 30px;pointer-events:none}
+.ion header button {pointer-events:auto}
+.ion .brand {color:#eff6ff;font-size:18px}
+.ion .mark {width:30px;height:30px;border-radius:9px;color:#080f24;background:#b2edff}
+.ion header button,.ion .actions button,.ion #ionPaused button {color:#fff;background:#0e1a35aa;border:1px solid #cfe0ff45;min-height:38px;border-radius:9px;padding:8px 15px;font-size:13px;align-items:center;justify-content:center;backdrop-filter:blur(12px);transition:background .15s}
+.ion header button:hover,.ion .actions button:hover,.ion #ionPaused button:hover{background:#384669}
+.ion #connection {margin-left:auto;color:#d2f5ff}
+.ion.ionMenu #connection,.ion.flying #connection {font-size:0}
+.ion:not(.editing) main {width:100%;margin:0;position:relative;padding:0}
+.ion .arena {height:100vh;height:100dvh;min-height:350px;aspect-ratio:auto;border:0;border-radius:0;box-shadow:none;background:#0a1129}
+.ion .title {position:absolute;z-index:5;top:19px;left:calc(3.3vw + 134px);padding:6px 0 6px 20px;border-left:1px solid #c5dcff45}
+.ion .title h1 {font:650 15px system-ui;letter-spacing:0}
+.ion #game {max-width:170px;color:#bfd0ed}
+.ion .title .tag,.ion #description,.ion footer,.ion .scores {display:none}
+.ion .overlay {background:#080c209e;backdrop-filter:blur(9px);z-index:3;padding-top:62px}
+.ion .panel {background:#0b1632d9;box-shadow:0 20px 60px #03091e55;border-color:#cedaff44;color:#fff}
+.ion .actions #play,.ion .actions #demo,.ion #ionPaused #ionResume {color:#161627;background:#ffae61;border-color:transparent;height:46px;padding:0 21px;font-size:15px;box-shadow:0 5px 25px #ff995530}
+.ion .actions #play:hover,.ion .actions #demo:hover {background:#ffca89}
+.ion.ionMenu .overlay {background:linear-gradient(90deg,#050a1ee6 0,#070e23ad 23%,#05071f00 59%),linear-gradient(0deg,#03071eb5,transparent 20%);backdrop-filter:none;display:flex;align-items:center;justify-content:flex-start;padding:3vh 0 0 7vw}
+.ion.ionMenu .panel {background:none;border:0;box-shadow:none;text-align:left;padding:0;max-width:42vw}
+.ion.ionMenu #heading,.ion:not(.ionMenu) .ionIntro,.ion:not(.flying) #ionPause,.ion.flying .title,.ion.flying .brand,.ion.flying #openStudio {display:none}
+.ion .ionIntro {flex-direction:column;gap:clamp(14px,2.8vh,35px)}
+.ion .ionIntro span {display:flex;align-items:center;gap:14px;font-weight:760;font-size:clamp(11px,1.03vw,17px);text-transform:uppercase;letter-spacing:.29em;color:#abeefc}
+.ion .ionIntro span:before{content:"";width:42px;height:3px;background:#67e8ff;box-shadow:0 0 12px #20aaff}
+.ion .ionIntro svg {width:min(36vw,61vh);height:auto;filter:drop-shadow(0 5px 15px #06092066)}
+.ion.ionMenu #instruction {color:#e2eafa;font-size:clamp(15px,1.35vw,21px);font-weight:450;line-height:1.54;max-width:26em;width:34vw;margin:3vh 0 4vh;text-shadow:0 1px 5px #0b0d21}
+.ion.ionMenu .actions{justify-content:flex-start;gap:12px}
+.ion.ionMenu .actions button {display:flex;align-items:center;gap:13px;min-height:50px;padding:0 23px;font-size:15px;letter-spacing:.01em}
+.ion.ionMenu .actions #demo{order:-1}
+.ion.ionMenu .actions #demo:after{content:"";border:6px solid transparent;border-left:9px solid currentColor;border-right:none}
+.ion .ionKeys{position:absolute;bottom:5%;left:7vw;color:#c2ccdf;display:flex;align-items:center;gap:8px;font-size:13px}
+.ion .ionKeys kbd {font:650 12px system-ui;letter-spacing:.04em;background:#263047aa;padding:5px 8px;color:white;border:1px solid #bbd4ff55;border-radius:6px}
+.ion .ionKeys kbd:not(:first-child) {margin-left:14px}
+.ion #cameraPanel,.ion #hubPanel {position:absolute;bottom:8px;right:1%;z-index:3;background:#0b1439da}
+.ion #hubPanel{bottom:104px}
+.ion.flying #cameraPanel,.ion.flying #hubPanel{display:none}
+.ion #ionPaused {position:absolute;inset:0;background:#050821aa;z-index:3;flex-direction:column;gap:16px;align-items:center;justify-content:center;backdrop-filter:blur(10px)}
+.ion #ionPaused p {text-align:center;color:#fff;max-width:min(90%,42ch);line-height:1.5;margin:0}
+.ion .ionResumeActions {display:flex;gap:12px}
+.ion.flying header {justify-content:center;top:1.3vh;background:none;padding:10px}
+.ion.flying header button {font-size:12px;min-height:32px;padding:6px 12px}
+.ion.flying #connection {display:none}
+.ion #ionPad {display:none}
+.ion #pause{background:#121e39}
+@media(pointer:coarse) {
+ .ion #ionPad{display:flex;position:absolute;bottom:2.5%;left:3%;right:3%;gap:6px;touch-action:none;user-select:none;-webkit-user-select:none}
+ .ion #ionPad button {background:#0b1737ad;color:white;border:1px solid #b8dcff80;min-height:0;height:clamp(40px,9vh,68px);font-size:15px;min-width:clamp(42px,8vw,90px);padding:8px;touch-action:none}
+ .ion #ionPad button:active {background:#518db1}
+ .ion #ionPad button:nth-child(3),.ion #ionPad button:nth-child(5){margin-left:auto}
+ .ion #ionPad button:last-child{background:#ff9636ce;color:#18182c}
+ .ion .ionKeys {display:none}
+}
+@media(max-width:940px) {
+ .ion header{gap:6px;padding-top:10px}
+ .ion .title{top:12px;left:calc(3.3vw + 119px);padding-left:10px}
+ .ion #game{max-width:110px}
+ .ion .brand{font-size:16px}
+ .ion header button {font-size:12px;padding:6px 9px;min-height:34px}
+ .ion.ionMenu .actions button,.ion.ionMenu .actions #demo {font-size:13px;padding:0 15px;min-height:42px;height:42px}
+ .ion.ionMenu .panel{max-width:49vw}
+}
+@media(max-aspect-ratio: 23/20) {
+ .ion.ionMenu .overlay {align-items:flex-start;padding:13vh 0 0 7vw;background:linear-gradient(120deg,#07132bc4,transparent 70%)}
+ .ion .ionIntro svg {width:min(54vw,40vh)}
+ .ion.ionMenu .panel {max-width:90vw}
+ .ion.ionMenu #instruction{width:78vw;max-width:360px;font-size:14px;margin:2vh 0}
+ .ion .ionKeys{font-size:11px;gap:4px}
+}
+@media(max-width:640px) {
+ .ion .title{left:16vw;padding-left:2vw}
+ .ion header{flex-wrap:nowrap}
+ .ion header .brand{font-size:0;gap:0}
+ .ion header .mark{font-size:17px}
+ .ion #game {max-width:23vw;font-size:12px}
+ .ion header button,.ion.flying header button{font-size:11px;padding:6px}
+ .ion #connection{font-size:0}
+ .ion #ionSound{margin-left:auto}
+ .ion.flying #ionSound{margin-left:0}
+ .ion.ionMenu .actions{gap:8px}
+ .ion #ionPaused p{font-size:13px;padding:10px}
+ .ion .ionKeys {display:none}
+}
+@media(max-height:540px) and (orientation:landscape){
+ .ion .arena{min-height:300px}
+ .ion.ionMenu .overlay{padding-top:10vh}
+ .ion .ionIntro{gap:8px}
+ .ion .ionIntro svg{width:50vh}
+ .ion.ionMenu #instruction{font-size:13px;margin:2vh 0 3vh;width:42vw}
+ .ion .ionKeys{display:none}
+ .ion .ionIntro span{font-size:10px}
+ .ion.flying header{padding:0}
+ .ion #cameraPanel{display:none}
+}
+.ion:not(.flying):not(.ionMenu) footer{display:flex;position:absolute;top:66px;left:3.3vw;z-index:4;margin:0}
+.ion footer #reset,.ion footer small{display:none}
+.ion footer #stop{background:#101c35dd;font-size:12px;min-height:34px}
+.ion.flying.ionDuo header{top:12%;padding:0}
+@media(max-width:780px),(max-aspect-ratio:1/1){
+ .ion.flying header{padding:0;top:3.7vw;left:17vw}
+ .ion.flying:not(:has(#ionPaused:not([hidden]))) :is(#full,#ionSound){display:none}
+ .ion.flying:has(#ionPaused:not([hidden])) header{left:0}
+ .ion.flying.ionDuo header{top:12%;left:0}
+}
+@media(pointer:coarse),(max-height:540px){
+ .ion:not(.editing) .ionKeys{display:none}
+}
+@media(max-width:470px){
+ .ion .ionKeys kbd:not(:first-child){margin-left:2px}
+ .ion .ionKeys kbd{padding:4px 5px}
+ .ion:not(.editing) .ionKeys{font-size:10px;flex-wrap:wrap;width:86vw;row-gap:6px}
+ .ion #ionPad button{font-size:12px;min-width:10vw;padding:4px}
+ .ion #ionPad{gap:4px}
+}
+@media(max-width:390px){
+ .ion:not(.flying) #full{display:none}
+ .ion.ionMenu .actions button,.ion.ionMenu .actions #demo{padding:0 10px}
+}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {cpSync, mkdtempSync, readFileSync, mkdirSync, rmSync} from 'node:fs';
+import {writeFileSync,cpSync, mkdtempSync, readFileSync, mkdirSync, rmSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -29,6 +29,10 @@ test('starter command creates a playable game in every package and never overwri
   create('test-light');
   run('scripts/create-game.mjs', 'test-prism', '--3d');
   assert.throws(() => create('test-light'), /already exists/);
+  writeFileSync(join(cwd,'games/pocket-star.kbox'),'KB1.30.0050WW960.Pocket%20Star');
+  writeFileSync(join(cwd,'games/orchard.kbox'),'KB2.45.214510WWC60456.TV%20Slice');
+  writeFileSync(join(cwd,'games/beacon-trail.kbox'),read('examples/beacon-trail.kbox'));
+  assert.throws(() => create('pocket-star'), /already exists/);
   run('scripts/build.mjs');
   const bundle = readFileSync(join(cwd, 'tvos/arcade.js'), 'utf8');
   for (const path of ['web/index.html', 'ios/Resources/index.html',
@@ -39,6 +43,11 @@ test('starter command creates a playable game in every package and never overwri
   vm.runInContext(bundle, context);
   const {arcade} = context;
   assert.equal(arcade.catalog[0].title, 'Test Light');
+  assert.equal(arcade.catalog.find(g=>g.id==='pocket-star').title,'Pocket Star');
+  assert.equal(arcade.catalog.find(g=>g.id==='orchard').smoothSwipes,true);
+  assert.equal(arcade.catalog.find(g=>g.id==='beacon-trail').roaming,true);
+  arcade.start('pocket-star');
+  assert.equal(arcade.tick(.05,[{x:.5,y:.5}],1).score,10);
   const target = arcade.start('test-light').shapes[0];
   assert.equal(arcade.tick(.1, [target], 1).score, 1);
   const gem = arcade.start('test-prism').shapes[0];

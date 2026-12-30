@@ -2,6 +2,51 @@
 
 An original, local-first motion gaming prototype. The phone runs native AI tracking and hosts a small game receiver; the display never receives camera images. Collect seeds in Star Garden, catch falling meteors in Meteor Catch or swipe through spinning 3D fruit in Sky Harvest.
 
+## Train with Tempo Circuit
+
+Run `npm run dev` and open [Tempo Circuit](http://127.0.0.1:8080/#tempo-circuit). Select a course and one to eight rounds. The six-second countdown is for setup. Allow separate time to warm up and cool down.
+
+| Course | Work / recovery | Exercises | Default rounds |
+| --- | --- | --- | --- |
+| Full-body HIIT | 30s / 15s | Knee drives, squats, overhead and side reaches | 3 |
+| Low impact | 20s / 25s | Side reaches, alternating knee lifts, overhead reaches | 2 |
+| Leg endurance | 35s / 25s | Squats and knee drives | 4 |
+| Arms only | 25s / 20s | Overhead and side reaches | 3 |
+
+Choose **Train with camera** and face the camera. Leave room to extend both arms without touching another person. Keep feet visible for leg exercises. For a shared workout, stand side by side, select **Calibrate arms** and both stretch your arms out until **Two players ready** appears. Select **Play together** and stay on your sides. Both players follow the same clock and get separate feedback. Five counted reps light up the five stars. The final score combines both players’ reps.
+
+**Voice on** uses your device’s English speech engine for exercise announcements, recovery reminders and encouragement. In camera mode, the coach names the player who needs a correction. Player one stands on the left and player two on the right. A cue must persist for 350 ms before the coach speaks. If both players need help, the coach takes turns. Repeated corrections for the same issue are spaced at least nine seconds apart. Voice and music can be switched off separately.
+
+The animated coach demonstrates knee drives and squats from the side and arm exercises from the front. Each player gets encouragement at rep milestones and interval transitions. Form corrections take priority. Use **Music on** to mute the original instrumental or adjust the volume with the slider. On Apple TV the music button cycles through volume levels.
+
+**Follow along** runs the animated coach without camera access, scoring or form checks. Apple TV offers each course with its default round count through the phone motion hub.
+
+The camera estimates visible joint alignment and range of motion from the front. It can miss movements, particularly with occlusion or poor lighting. It cannot determine whether an exercise is safe for you or measure training intensity. Use a comfortable range of motion. See the [NHS standing exercise guide](https://www.uhsussex.nhs.uk/resources/standing-exercises/) and [American Heart Association warm-up and cool-down guidance](https://www.heart.org/en/healthy-living/exercise-and-physical-activity/fitness-basics/warm-up-cool-down).
+
+## Fly Ion Drift
+
+Run `npm run dev`, open [Ion Drift](http://127.0.0.1:8080/#ion-drift) and choose **Launch mission**. You have three minutes to rescue 312 survivors. Follow the blue marker through Glass Pass, Echo Station and The Scatter, then fly through the gold Ark Gate. Each relay repairs up to 15 hull points and recharges boost. Your final score rewards a quick escape with an intact craft.
+
+- **Keyboard** — Hold W to take off and accelerate. Use ↑ and ↓ (or R and F) to climb and descend. Release to level out. Steer with A and D, brake or reverse with S, slide with Q and E, boost with Space and pause with Esc.
+- **Touch or mouse** — Tap Thrust to take off. Hold the up or down button to change altitude. You can also hold the flight view and drag horizontally to steer and vertically to climb or descend.
+- **Motion play** — Stretch out both arms to calibrate. Raise a hand just above shoulder level for thrust or both for boost. Reach overhead to climb, lean to steer and squat to descend and brake. Two pilots can calibrate side by side.
+
+The first throttle input lifts the aircraft to 13 metres. The ALT display shows current altitude followed by the target gate height. Fly above rocks, then descend in time to enter the ring. To land, release thrust and hold ↓ until the display reads LANDED. The flight ceiling is 64 metres.
+
+The 120 Hz arcade simulation models thrust, wing lift, vertical fans, drag, lateral slip and low gravity. Hard landings and impacts damage the hull. Apple TV uses the same simulation with simplified scenery and instruments.
+
+## Create a game without coding
+
+Select **Studio** in the arcade on web, desktop or phone. For a local browser preview, run `npm run dev` and open [KhelBox Studio](http://127.0.0.1:8080/#studio).
+
+To make a first-person treasure hunt, choose **New 3D → Crystal Valley** or **Blank world**. Place collectibles and obstacles on the map, set a start position and choose **Playtest**. Use the arrows to explore. With **Test camera**, raise a hand to walk, lean to turn and squat to back up.
+
+Choose **Import model** below the stage to add a static OBJ or GLB to a world or a fixed-camera 3D game. Try the [sample lantern](examples/Beacon.obj) or use **Studio → Import** to open [Beacon Trail](examples/beacon-trail.kbox), a complete world with the model included. See the [world guide](GAMES.md#build-a-free-roaming-world) for controls and file limits.
+
+For a 3D game, select **New 3D** and choose **Orchard Slice**. Drag a fruit to set the top of its toss. Select **Depth view** to move it closer or farther away. Choose **Playtest** to slice with your mouse or finger, or **Test camera** to try both hands. Try **Body Beats** to play by leaning and squatting. See the [3D Studio guide](GAMES.md#create-a-3d-motion-game) for actions, physics and camera setup.
+
+For a 2D game, start with **Star Rush**, drag a target, change its points and choose **Playtest**. For either format, select **Add to arcade** when ready. Your draft and arcade copy are saved on this device. Choose **Share game** to copy a game code, then use **Import** in Studio or **Add game** on Apple TV.
+
 ## Try 3D tracking in Pulse Reach
 
 Run `npm run dev` and open [Pulse Reach](http://127.0.0.1:8080/#pulse-reach). Choose **Start camera**, stand back with both arms stretched sideways, select **Calibrate arms**, then **Play**. Aim either wrist at a blue ring and reach toward the camera or pinch your thumb and index finger together. Lean toward each gold ring. Without a camera, choose **Touch / mouse** and hold over the rings.
@@ -10,9 +55,13 @@ The camera estimates body-relative depth. It cannot measure your absolute positi
 
 ## Play Sky Harvest
 
-Run `npm run dev` and open [Sky Harvest](http://127.0.0.1:8080/#sky-harvest) or select it from the game picker. Choose **Touch / mouse** and swipe across the fruit. For motion play, start the camera, calibrate and sweep either hand across a target. You have 45 seconds. The first cut earns 10 points. Keep cutting within 0.75 seconds of the last hit to earn 15, 20, then 25 points and up. Two players can compete side by side.
+Run `npm run dev` and open [Sky Harvest](http://127.0.0.1:8080/#sky-harvest). Select **Start camera**, stretch both arms sideways, then choose **Calibrate arms** and **Play**. Sweep both hands through flying fruit. Mint and gold trails show the path of each hand. Reach toward the camera as you sweep to widen a cut. Wrist tracking keeps working when the camera loses sight of your fingers. You can also choose **Touch / mouse** to swipe without a camera.
 
-## Make a game
+Quick back-and-forth sweeps count even when you return to your starting position between screen updates. The game steadies small movements separately for each palm and wrist. On supported browsers and desktop builds, a background worker runs the camera models. Solo rounds focus on one body and two hands. Reset the round and recalibrate to add a second player.
+
+You have 45 seconds. The first cut earns 10 points. Slice two different fruit at once for a 25-point combo. Both hands hitting the same fruit counts as one cut. Keep cutting within 0.75 seconds of the last hit to earn 15, 20, then 25 points and up. Two players can compete side by side.
+
+## Make a game with JavaScript
 
 Write one JavaScript file for web, macOS, Windows, Android, iPhone and Apple TV. KhelBox handles input, calibration, timing, drawing and game selection. From the project root with Node 22 or newer, run
 
@@ -85,7 +134,7 @@ In Star Garden, hold either hand over a seed for 120 ms to earn ten points. In M
 
 ## Performance and privacy
 - Snapdragon 845: MediaPipe runs on CPU with limits of two bodies and four hands, 640×480 camera analysis target, latest-frame backpressure. Actual FPS/latency is unmeasured on this hardware.
-- Receiver draws independently of tracking. HTTP polling uses a lightweight JSON message at up to ~20 Hz before request overhead. Only one current frame is retained. The hub can send 33 landmarks per body and 21 per hand, including image coordinates, estimated 3D positions, confidence, FPS and frame age. Version 1 keeps `points` and optional `secondPoints`. Older receivers can ignore the new fields. The phone never sends camera frames. No accounts, telemetry, microphone, or cloud inference. The session URL has a random token regenerated on each Start; HTTP is plaintext and not intended for public/untrusted networks. Do not port-forward the hub.
+- Receiver draws independently of tracking. The phone serves the latest landmark data as JSON. Receivers poll up to about 30 times per second and ignore duplicate frames. The hub can send 33 landmarks per body and 21 per hand, including image coordinates, estimated 3D positions, confidence, FPS and frame age. Version 1 keeps `points` and optional `secondPoints`. Older receivers can ignore the new fields. The phone never sends camera frames. No accounts, telemetry, microphone, or cloud inference. The session URL has a random token regenerated on each Start; HTTP is plaintext and not intended for public/untrusted networks. Do not port-forward the hub.
 - The [build checks](TEST-RESULTS.md) cover compilation and packaging. Camera tracking and TV pairing still need device testing. Gradle fetches the third-party tracking models and dependencies at build time. See the [official MediaPipe sample](https://github.com/google-ai-edge/mediapipe-samples/tree/main/examples/pose_landmarker/android).
 - Do not leave an aged phone charging unattended if it is swelling, overheating or damaged.
 

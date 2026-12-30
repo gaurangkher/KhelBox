@@ -1,0 +1,107 @@
+<section id="studio" hidden aria-label="KhelBox Studio">
+  <div class="studio-nav">
+    <div class="studio-wrap nav-row">
+      <div class="brand"><span class="mark">K</span><span>KhelBox <em>Studio</em></span></div>
+      <div class="nav-links">
+        <button id="libraryBtn" data-icon="folder">My games</button>
+        <button id="newBtn" data-icon="plus">New game</button>
+        <button id="new3DBtn" data-icon="box">New 3D</button>
+        <button id="importBtn" data-icon="import">Import</button>
+      </div>
+      <button id="exitStudio" data-icon="back">Arcade</button>
+    </div>
+  </div>
+  <div class="studio-wrap work">
+    <div class="studio-tools">
+      <div class="project-name">
+        <label><input aria-label="Game title" id="projectTitle" maxlength="36" placeholder="Name your game"><i data-icon="edit"></i></label>
+        <span id="saved" role="status"></span>
+      </div>
+      <div class="undo-pair">
+        <button data-icon="undo" aria-label="Undo" title="Undo" id="undoEdit"></button>
+        <button data-icon="redo" aria-label="Redo" title="Redo" id="redoEdit"></button>
+      </div>
+      <button id="shareBtn" data-icon="share" title="Share game" aria-label="Share game"></button>
+      <button id="testBtn" data-icon="play">Playtest</button>
+      <button id="installBtn" class="primary" data-icon="plus">Add to arcade</button>
+    </div>
+    <div class="desk">
+      <div class="stage-column">
+        <div class="stage-wrap">
+          <canvas id="stage" tabindex="0" aria-label="Game canvas. Select an object to move it with the arrow keys."></canvas>
+          <div class="stage-hud"><span><i data-icon="star"></i><b id="stageScore">0</b></span><span><i data-icon="clock"></i><b id="stageTime">45s</b></span></div>
+          <div id="testEnd" hidden><strong id="testScore"></strong><button id="testAgain" class="primary" data-icon="play">Play again</button></div>
+        </div>
+        <div class="stage-note"><i data-icon="drag"></i><span id="stageHelp">Drag objects to move them. Select one to edit its rules.</span>
+          <button id="depthView" aria-pressed="false" hidden data-icon="box">Depth view</button>
+          <button id="motionTest" data-icon="camera" hidden>Test camera</button>
+          <button id="showGrid" aria-pressed="false" data-icon="grid">Grid</button>
+        </div>
+        <div class="asset-box">
+          <div class="box-head"><strong id="paletteTitle">Add objects</strong><span id="objectCount"></span>
+            <button id="importModel" data-icon="import" hidden>Import model</button></div>
+          <div id="palette"></div>
+        </div>
+      </div>
+      <div class="inspector">
+        <div class="studio-tabs">
+          <button id="settingsTab" data-icon="settings" aria-pressed="true">Game</button>
+          <button id="pieceTab" data-icon="box" aria-pressed="false">Object</button>
+        </div>
+        <div id="settingsPane">
+          <div class="studio-block" id="roamPanel" hidden>
+            <div class="setting-line"><strong>Free roam</strong><button id="spawn" aria-pressed="false">Set start</button></div>
+            <div class="setting-line"><label for="headingAngle">Facing</label><output id="angleText"></output></div>
+            <input id="headingAngle" type="range" min="0" max="23">
+            <p>Move with WASD or the arrows. With a camera, raise a hand to walk, lean to turn and squat to back up.</p>
+          </div>
+          <div class="studio-block"><strong>World</strong><div id="worlds"></div></div>
+          <div class="studio-block"><strong>Player action</strong><div id="gestures"></div><p id="actionHint"></p></div>
+          <div class="studio-block">
+            <div class="setting-line"><label for="gameLength">Round time</label>
+              <div class="timer-edit"><button id="timeDown" data-icon="minus" aria-label="Shorten round"></button><input id="gameLength" type="number" min="10" max="180" step="5"><span>s</span><button id="timeUp" data-icon="plus" aria-label="Extend round"></button></div>
+            </div>
+            <div class="setting-line"><label for="moveAll">Movement</label><select id="moveAll"></select></div>
+            <div class="setting-line"><label for="gameSpeed">Speed</label><output id="speedText"></output></div>
+            <input id="gameSpeed" type="range" min="1" max="10">
+            <div id="physics" hidden>
+              <div class="setting-line"><label for="gravity">Gravity</label><output id="gravityText"></output></div>
+              <input id="gravity" type="range" min="1" max="10">
+              <div class="setting-line"><label for="combo">Combo bonus</label><select id="combo"></select></div>
+              <p>Chain hits within 0.75 seconds to earn extra points.</p>
+            </div>
+          </div>
+        </div>
+        <div id="piecePane" hidden>
+          <div class="studio-block"><label for="chosenPiece">Selected object</label><select id="chosenPiece"></select></div>
+          <div class="studio-block">
+            <div class="setting-line"><label for="pieceKind">Type</label><select id="pieceKind"></select></div>
+            <div id="worldRole" class="setting-line" hidden><label for="role">Role</label><select id="role"></select></div>
+            <div class="setting-line"><label for="piecePoints">Points</label><select id="piecePoints"></select></div>
+            <div class="setting-line"><label for="pieceMove">Movement</label><select id="pieceMove"></select></div>
+            <div class="setting-line"><label for="pieceSize">Size</label><output id="sizeText"></output></div>
+            <input type="range" min="4" max="13" id="pieceSize">
+            <div id="modelControls" hidden>
+              <div id="rotationRow" class="setting-line" hidden><label for="rotation">Rotation</label><output id="rotationText"></output></div>
+              <input type="range" min="0" max="23" id="rotation" hidden>
+              <div class="setting-line"><label for="depth">Depth</label><output id="depthText"></output></div>
+              <input id="depth" type="range" min="0" max="10">
+              <div class="setting-line"><label for="spin">Spin</label><output id="spinText"></output></div>
+              <input id="spin" type="range" min="0" max="10">
+              <div class="setting-line"><label for="pieceRule">Action</label><select id="pieceRule"></select></div>
+              <p id="modelHint"></p>
+            </div>
+            <p id="pieceHint"></p>
+          </div>
+          <div class="studio-block pair"><button id="clonePiece" data-icon="copy">Duplicate</button><button id="deletePiece" data-icon="trash">Remove</button></div>
+        </div>
+      </div>
+    </div>
+    <div class="studio-foot"><i data-icon="gamepad"></i> Works with motion, touch and mouse <span>1–2 players</span></div>
+  </div>
+  <dialog id="studioDialog" aria-labelledby="dialogHead">
+    <div class="box-head"><h2 id="dialogHead"></h2><button aria-label="Close" id="closeDialog" data-icon="close"></button></div>
+    <div id="dialogBody"></div>
+  </dialog>
+  <div id="studioToast" role="status" hidden></div>
+</section>
