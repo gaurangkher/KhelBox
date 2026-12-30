@@ -254,6 +254,7 @@ export function projectGame(id, code) {
   return {
     id, title:p.title, duration:p.duration, background:landscapes[p.scene].slice(0,2),
     decorations:false, smoothSwipes:p.action===1,
+    handTracking:p.action===3?'pinch':p.action===1?'palm':'none',
     description:action+' to score.'+(hazards?' Avoid red rings.':''),
     instructions:hint+(hazards?' Avoid targets with red rings.':'')+
       (p.action===1?' Swipe with a mouse or finger to practice.':' Use touch or mouse to practice.'),

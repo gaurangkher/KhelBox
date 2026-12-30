@@ -64,3 +64,16 @@ test('Meteor Catch supports simultaneous scoring and ties', () => {
   while (frame.playing) frame = game.tick(.15, [], 1);
   assert.match(frame.message, /Tie/);
 });
+
+test('tracker filters jitter and extrapolates lanes to render time', () => {
+  const tracker = createTracker();
+  tracker.observe(body(.5, .4), undefined, true, [], 1, 1000);
+  const at = x => { const b = body(.5, .4); b[15] = {x, y:.45, confidence:1}; return b };
+  tracker.observe(at(.3), undefined, false, [], 1, 1033);
+  const moving = tracker.observe(at(.36), undefined, false, [], 1, 1066).lanes[0]
+    .find(p => p.id === 15);
+  const predicted = tracker.predict(1099)[0].find(p => p.id === 15);
+  assert.ok(predicted.x > moving.x, 'velocity carries the lane forward');
+  const capped = tracker.predict(5000)[0].find(p => p.id === 15);
+  assert.ok(capped.x - moving.x <= .2, 'extrapolation horizon is capped');
+});

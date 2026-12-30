@@ -33,7 +33,7 @@ export default {
   duration:45,
   background:['#101437','#08304a'],
   decorations:false,
-  bodyTracking:true,
+  bodyTracking:true, handTracking:'pinch',
 
   create() {
     return {time:0,hold:0,pose:null,burst:null};

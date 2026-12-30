@@ -308,7 +308,7 @@ function announcer() {
 
 export default {
   announcer,
-  title:'Tempo Circuit',courses,bodyTracking:true,decorations:false,
+  title:'Tempo Circuit',courses,bodyTracking:true,handTracking:'none',decorations:false,
   description:'Interval training for one or two. Match the coach and complete controlled reps.',
   instructions:'Warm up first. Stand far enough back to show your feet. For two players, stand side by side and stretch both arms out to calibrate.',
   background:['#09152c','#123d47'],duration:duration(courses[0]),

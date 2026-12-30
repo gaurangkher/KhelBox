@@ -33,6 +33,10 @@ test('native iPhone UI sends start and stop and accepts a pose frame',async()=>{
  h.context.window.khelboxFrame({version:1,ageMs:0,points,fps:20,inferenceMs:10});
  h.el('calibrate').onclick();h.render(110);
  assert.equal(h.el('play').disabled,false);h.el('play').onclick();assert.equal(h.el('overlay').hidden,true);
+ // Calibration searches for two players pose-only; the round locks to one
+ // player and Star Garden never runs the hand model.
+ assert.ok(h.commands.includes('config:2:none:1'));
+ assert.equal(h.commands.at(-1),'config:1:none:0');
  h.el('stop').onclick();assert.equal(h.commands.at(-1),'stop');
 });
 
@@ -187,24 +191,48 @@ test('Sky Harvest processes only the latest pending image and restores two-playe
     await new Promise(resolve => setImmediate(resolve));
   };
   await capture(1);
-  assert.equal(sent.shift().players,2);
+  const calibration = sent.shift();
+  assert.equal(calibration.players,2);
+  assert.equal(calibration.handMode,'none');
+  assert.equal(calibration.benchmark,true);
   await respond();
   h.el('calibrate').onclick();
   h.el('play').onclick();
   await capture(2);
   await capture(3);
   await capture(4);
-  assert.equal(sent.length,1);
-  assert.equal(sent.shift().players,1);
+  // One inference in flight, plus one optical-flow frame between inferences.
+  assert.equal(sent.length,2);
+  const round = sent.shift();
+  assert.equal(round.players,1);
+  assert.equal(round.handMode,'palm');
+  assert.equal(round.benchmark,false);
+  assert.equal(round.flow,true);
+  assert.equal(sent.shift().flowImage.index,3);
+  worker.onmessage({data:{flow:null}});
   await respond();
   assert.equal(sent.shift().image.index,4);
   h.el('reset').onclick();
   await respond();
   await capture(5);
-  assert.equal(sent.shift().players,2);
+  const restored = sent.shift();
+  assert.equal(restored.players,2);
+  assert.equal(restored.handMode,'none');
   h.el('stop').onclick();
   await respond();
   assert.ok(terminated && stopped);
   assert.equal(onFrame,null);
   assert.equal(h.el('connection').textContent,'Choose a controller');
+});
+
+test('catalog declares which games need the hand model',()=>{
+  const h = harness();
+  const modes = vm.runInContext(
+    'Object.fromEntries(arcade.catalog.map(g => [g.id, g.handTracking]))', h.context);
+  assert.equal(modes['star-garden'],'none');
+  assert.equal(modes['meteor-catch'],'none');
+  assert.equal(modes['tempo-circuit'],'none');
+  assert.equal(modes['ion-drift'],'none');
+  assert.equal(modes['sky-harvest'],'palm');
+  assert.equal(modes['pulse-reach'],'pinch');
 });

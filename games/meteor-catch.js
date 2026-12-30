@@ -8,7 +8,7 @@ export default {
   title: 'Meteor Catch',
   description: 'Catch falling meteors before they slip away.',
   instructions: 'Touch a meteor as it falls to earn five points. They speed up over time!',
-  duration: 30,
+  duration: 30, handTracking: 'none',
   background: ['#383572', '#101430'],
 
   create(random) {

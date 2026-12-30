@@ -215,7 +215,7 @@ struct ArcadeView: View {
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
             HStack {
-                Text(tracking ? String(format:"\(arcade.detail) • %.1f FPS • %lld ms",frame?.fps ?? 0,frame?.inferenceMs ?? 0) : "Waiting for player")
+                Text(tracking ? String(format:"\(arcade.detail) • %.1f FPS • %lld ms%@%@",frame?.fps ?? 0,frame?.inferenceMs ?? 0,frame?.poseMs.map { " (\($0) pose + \(frame?.handMs ?? 0) hand)" } ?? "",frame?.delegate.map { " • " + $0 } ?? "") : "Waiting for player")
                 Spacer()
                 if game.courses != nil {
                     Button(voiceOn ? "Voice on" : "Voice off") {
@@ -240,7 +240,16 @@ struct ArcadeView: View {
             while !Task.isCancelled {
                 let start = ProcessInfo.processInfo.systemUptime
                 do {
-                    let (data,res)=try await session.data(from:url)
+                    // Tell the hub what this game needs so it can lock
+                    // capacity and skip the hand model when unused.
+                    var components = URLComponents(url:url, resolvingAgainstBaseURL:false)
+                    let game = arcade.games[selection]
+                    components?.queryItems = [
+                        URLQueryItem(name:"players", value:String(playing ? min(2, max(1, lanes.count)) : 2)),
+                        URLQueryItem(name:"hands", value:playing ? (game.handTracking ?? "pinch") : "none"),
+                        URLQueryItem(name:"bench", value:playing ? "0" : "1")
+                    ]
+                    let (data,res)=try await session.data(from:components?.url ?? url)
                     guard let http=res as? HTTPURLResponse,http.statusCode==200 else { throw URLError(.badServerResponse) }
                     let f=try JSONDecoder().decode(PoseFrame.self,from:data)
                     guard f.version==1 else { throw URLError(.cannotDecodeContentData) }

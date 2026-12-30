@@ -128,6 +128,7 @@ export const world3D=(()=>{
     return {
       id,title:p.title,duration:p.duration,background,decorations:false,roaming:true,
       bodyTracking:true,smoothSwipes:rules.has(1),
+      handTracking:rules.has(3)?'pinch':rules.has(1)?'palm':'none',
       description:'Explore • Collect all '+total+' treasures. Use arrows or WASD to move.',
       instructions:'Raise a hand to walk, lean to turn and squat to back up. Or use the arrows or WASD. '+
         (rules.size===1&&rules.has(0)?'Walk up to treasures.':'Get close and use the action above each treasure. Practice with touch or mouse.')+

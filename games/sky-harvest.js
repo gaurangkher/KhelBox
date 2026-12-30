@@ -35,7 +35,7 @@ export default {
   instructions: 'Sweep either hand or both through the fruit. Reach forward for a wider cut. You can also swipe with touch or mouse.',
   background: ['#6746ac', '#ff9775'],
   decorations: false,
-  smoothSwipes: true,
+  smoothSwipes: true, handTracking: 'palm',
   duration: 45,
 
   create(random) {

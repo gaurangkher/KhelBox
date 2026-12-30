@@ -103,6 +103,7 @@ export const stage3D = (() => {
     return {
       id,title:p.title,duration:p.duration,background,decorations:false,hasModels:!!p.models?.length,
       smoothSwipes:rules.has(1),bodyTracking:body,
+      handTracking:rules.has(3)?'pinch':rules.has(1)?'palm':'none',
       description:'3D · '+[...rules].map(i=>actions[i]).join(' + ')+(hazard?' · Avoid red rings':''),
       instructions:[...rules].map(i=>cues[i]+'.').join(' ')+(hazard?' Avoid red rings.':'')+
         (p.combo?' Chain hits for bonuses.':'')+' Practice with touch or mouse.',

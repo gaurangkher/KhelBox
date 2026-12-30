@@ -107,7 +107,7 @@ export function build() {
   const engine = runtimeSource();
   const bundle = `"use strict";\n${engine}\nvar arcade = createArcade([\n${entries.join(',\n')}\n]);\n`;
   validate(bundle);
-  const script = (bundle + read('web/models.js').replace(/^export /gm,'') + read('web/flight.js') + read('web/app.js').replace('/*BEAT*/',readFileSync(new URL('web/tempo.mp3',root)).toString('base64')) + '\n' + read('web/studio.js')).replace(/<\/script/gi, '<\\/script');
+  const script = (bundle + read('web/models.js').replace(/^export /gm,'') + read('web/flow.js').replace(/^export /gm,'') + read('web/flight.js') + read('web/app.js').replace('/*BEAT*/',readFileSync(new URL('web/tempo.mp3',root)).toString('base64')) + '\n' + read('web/studio.js')).replace(/<\/script/gi, '<\\/script');
   const html = read('web/template.html').replace('/*STYLE*/', () => read('web/style.css') + read('web/studio.css') + read('web/flight.css'))
     .replace('<!--STUDIO-->', () => read('web/studio.html'))
     .replace('/*SCRIPT*/', () => script);

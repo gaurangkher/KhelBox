@@ -475,6 +475,7 @@ const stage3D = (() => {
     return {
       id,title:p.title,duration:p.duration,background,decorations:false,hasModels:!!p.models?.length,
       smoothSwipes:rules.has(1),bodyTracking:body,
+      handTracking:rules.has(3)?'pinch':rules.has(1)?'palm':'none',
       description:'3D · '+[...rules].map(i=>actions[i]).join(' + ')+(hazard?' · Avoid red rings':''),
       instructions:[...rules].map(i=>cues[i]+'.').join(' ')+(hazard?' Avoid red rings.':'')+
         (p.combo?' Chain hits for bonuses.':'')+' Practice with touch or mouse.',
@@ -688,6 +689,7 @@ const world3D=(()=>{
     return {
       id,title:p.title,duration:p.duration,background,decorations:false,roaming:true,
       bodyTracking:true,smoothSwipes:rules.has(1),
+      handTracking:rules.has(3)?'pinch':rules.has(1)?'palm':'none',
       description:'Explore • Collect all '+total+' treasures. Use arrows or WASD to move.',
       instructions:'Raise a hand to walk, lean to turn and squat to back up. Or use the arrows or WASD. '+
         (rules.size===1&&rules.has(0)?'Walk up to treasures.':'Get close and use the action above each treasure. Practice with touch or mouse.')+
@@ -1030,6 +1032,7 @@ function projectGame(id, code) {
   return {
     id, title:p.title, duration:p.duration, background:landscapes[p.scene].slice(0,2),
     decorations:false, smoothSwipes:p.action===1,
+    handTracking:p.action===3?'pinch':p.action===1?'palm':'none',
     description:action+' to score.'+(hazards?' Avoid red rings.':''),
     instructions:hint+(hazards?' Avoid targets with red rings.':'')+
       (p.action===1?' Swipe with a mouse or finger to practice.':' Use touch or mouse to practice.'),
@@ -1114,10 +1117,34 @@ function hands(points,cal){
   }));
 }
 
+// One Euro filter: heavy smoothing at rest, almost none when moving fast,
+// so jitter dies without the fixed lag of a plain low-pass. The filtered
+// derivative doubles as the velocity used for render-time extrapolation.
+function oneEuro(point, last, dt) {
+  if (!last || !(dt > 0)) { point.vx = 0; point.vy = 0; return point }
+  const alpha = cutoff => 1 / (1 + 1 / (2 * Math.PI * cutoff * dt));
+  const aD = alpha(1);
+  const dx = (point.x - last.x) / dt, dy = (point.y - last.y) / dt;
+  point.vx = (last.vx ?? 0) + aD * (dx - (last.vx ?? 0));
+  point.vy = (last.vy ?? 0) + aD * (dy - (last.vy ?? 0));
+  // Adapt on raw speed so a fast swipe passes immediately; the filtered
+  // derivative above is only for extrapolation.
+  const speed = Math.min(Math.hypot(dx, dy), 6);
+  let a = alpha(3 + 12 * speed);
+  // Sub-centimetre board movement is mostly landmark jitter; damp it hard.
+  const distance = Math.hypot(point.x - last.x, point.y - last.y);
+  if (distance < .01) a *= .25 + .75 * distance / .01;
+  // A genuine swipe crosses this in one sample; never make it wait.
+  if (distance > .06) a = 1;
+  point.x = last.x + a * (point.x - last.x);
+  point.y = last.y + a * (point.y - last.y);
+  return point;
+}
+
 // The camera can reorder detections every frame. Keep each score tied to a
 // calibrated side, including when only the player on the right is visible.
 function createTracker(onSample, onClear) {
-  let slots = [], poses = [];
+  let slots = [], poses = [], lastLanes = [], lastSampleMs = 0, velocities = [];
   function observe(first, second, learning = false, handPoints = [], aspect, sampleMs = Date.now()) {
     const bodies = [first, second]
       .filter(p => Array.isArray(p) && p.length >= 33 && valid(p[11]) && valid(p[12]))
@@ -1145,16 +1172,41 @@ function createTracker(onSample, onClear) {
       if (distance > .24 || slots.some(s => s !== slot && Math.abs(nearest.center - s.center) <= distance)) return null;
       return playerPose(nearest, slot.bounds);
     });
-    const lanes = poses.map(pose => [15,16].filter(id => pose?.joints[id]).map(id => {
+    const dt = lastSampleMs ? clamp((sampleMs - lastSampleMs) / 1000, 1/60, .3) : 0;
+    const lanes = poses.map((pose, index) => [15,16].filter(id => pose?.joints[id]).map(id => {
       const {x,y,z} = pose.joints[id];
-      return {id, x:clamp(x,0,1), y:clamp(y,0,1), z};
+      const point = {id, x:clamp(x,0,1), y:clamp(y,0,1), z};
+      // A stalled camera must not smear the first frame after the gap, and
+      // calibration poses must not seed the filter for the round.
+      const last = !learning && dt && dt < .3 ? lastLanes[index]?.find(q => q.id === id) : null;
+      if (last) { last.vx = velocities[index]?.[id]?.vx ?? 0; last.vy = velocities[index]?.[id]?.vy ?? 0 }
+      oneEuro(point, last, dt);
+      (velocities[index] ??= {})[id] = {vx:point.vx ?? 0, vy:point.vy ?? 0};
+      delete point.vx; delete point.vy;
+      return point;
     }));
+    if (learning) { lastLanes = []; lastSampleMs = 0; velocities = [] }
+    else { lastLanes = lanes; lastSampleMs = sampleMs }
     if (learning) onClear?.();
     else onSample?.(lanes, poses, sampleMs);
     return {detected:bodies.length, lanes, visible:poses.map(Boolean), depth:poses.map(p => !!p?.depth),
       fingers:poses.map(p => p?.hands.length ?? 0)};
   }
-  return {observe, get poses() { return poses }, clear() { slots = []; poses = []; onClear?.(); }};
+  // Extrapolate the filtered lanes to render time, capped at 50 ms so a
+  // stopped hand never sails past where it actually stopped. Callers pass
+  // their render clock; the default matches Date.now-based sample times.
+  function predict(nowMs) {
+    if (nowMs == null) nowMs = lastSampleMs > 1e12 ? Date.now() : lastSampleMs;
+    const horizon = clamp((nowMs - lastSampleMs) / 1000, 0, .05);
+    if (!horizon) return lastLanes;
+    return lastLanes.map((lane, index) => lane.map(p => {
+      const vx = clamp(velocities[index]?.[p.id]?.vx ?? 0, -4, 4);
+      const vy = clamp(velocities[index]?.[p.id]?.vy ?? 0, -4, 4);
+      return {...p, x:clamp(p.x + vx * horizon, 0, 1), y:clamp(p.y + vy * horizon, 0, 1)};
+    }));
+  }
+  return {observe, predict, get poses() { return poses },
+    clear() { slots = []; poses = []; lastLanes = []; lastSampleMs = 0; velocities = []; onClear?.(); }};
 }
 
 // Give both boards the same sequence without coupling their game state or scores.
@@ -1187,22 +1239,6 @@ function collectSwipes(previous, input, aspect, path, interval) {
   return swipes;
 }
 
-// Filter once per camera sample, independently of display refresh. Small
-// movements settle gradually. A fast swipe reaches the measured point immediately.
-function stabilize(point, last, dt, aspect) {
-  if (!last) return;
-  const distance = Math.hypot((point.x-last.x)*aspect, point.y-last.y);
-  const speed = Math.max(0,distance-.009)/dt;
-  const response = clamp(Math.max(speed/1.1, (distance-.01)/.045), 0, 1);
-  const gain = 1 - Math.exp(-dt/.11)*(1-response);
-  point.x = last.x + (point.x-last.x)*gain;
-  point.y = last.y + (point.y-last.y)*gain;
-  if (point.z != null && last.z != null) {
-    const depthGain = Math.max(gain, Math.min(1, Math.abs(point.z-last.z)*3));
-    point.z = last.z + (point.z-last.z)*depthGain;
-  }
-}
-
 function clearBoardInput(board) {
   board.previous.clear();
   board.previousPalms.clear();
@@ -1218,8 +1254,12 @@ function queueMotion(board, wrists, pose, ms, aspect) {
   const last = board.lastSample;
   const interval = last ? clamp((ms-last.ms)/1000, .012, .15) : 0;
   const palms = pose.hands.map(hand => hand.palm).filter(Boolean);
-  for (const p of wrists) stabilize(p, last?.wrists.find(q => q.id === p.id), interval, aspect);
-  for (const p of palms) stabilize(p, last?.palms.find(q => q.id === p.id), interval, aspect);
+  for (const p of palms) {
+    const previous = last?.palms.find(q => q.id === p.id);
+    const z = p.z;
+    oneEuro(p, previous, interval);
+    if (z != null && previous?.z != null) p.z = previous.z + (z - previous.z) * .5;
+  }
   board.lastSample = {wrists, palms, ms, interval};
   // Keep intermediate turns, including a complete out-and-back between draws.
   if (board.samples.length === 8) {
@@ -1231,8 +1271,12 @@ function queueMotion(board, wrists, pose, ms, aspect) {
 }
 
 function createArcade(games, random = Math.random) {
-  const metadata = ({id,title,description,instructions,duration,background,decorations,bodyTracking,smoothSwipes,roaming,hasModels,courses}) =>
-    ({id,title,description,instructions,duration,background,decorations,bodyTracking,smoothSwipes,roaming,hasModels,courses});
+  const metadata = ({id,title,description,instructions,duration,background,decorations,bodyTracking,smoothSwipes,roaming,hasModels,courses,handTracking}) =>
+    ({id,title,description,instructions,duration,background,decorations,bodyTracking,smoothSwipes,roaming,hasModels,courses,
+      // 'none' skips the hand model entirely, 'palm' runs it every frame for
+      // palm swipes, 'pinch' runs it at half rate. Games that predate the
+      // field keep the old always-on finger tracking.
+      handTracking:['none','palm','pinch'].includes(handTracking) ? handTracking : 'pinch'});
   const catalog = games.map(metadata);
   const builtIn = games.length;
   games = games.slice();
@@ -1313,8 +1357,10 @@ function createArcade(games, random = Math.random) {
       const dt = clamp(seconds, 0, .15);
       remaining = Math.max(0, remaining - dt);
       if (remaining > 0 && dt > 0) {
+        const predicted = tracker.predict();
         boards.forEach(({state, rng, previous, previousPalms, samples}, index) => {
-          const input = index === 0 ? points : secondPoints;
+          const supplied = index === 0 ? points : secondPoints;
+          const input = supplied.length && predicted[index]?.length ? predicted[index] : supplied;
           const hits = ({x, y}, radius) =>
             input.some(p => Math.hypot((p.x - x) * aspect, p.y - y) < radius);
           const pose = tracker.poses[index] ?? null;
@@ -1352,7 +1398,7 @@ return {
   title: 'Star Garden',
   description: 'Reach for glowing seeds. Grow your garden.',
   instructions: 'Hold a hand, finger or mouse over each glowing seed.',
-  duration: 45,
+  duration: 45, handTracking: 'none',
   background: ['#32634c', '#102b2a'],
 
   create(random) {
@@ -1825,7 +1871,7 @@ function drawFlight(s,view,menu=false) {
   return out;
 }
 return {
-  title:'Ion Drift',duration:180,roaming:true,bodyTracking:true,decorations:false,
+  title:'Ion Drift',duration:180,roaming:true,bodyTracking:true,handTracking:'none',decorations:false,
   background:['#090c25','#ec7496'],
   description:'Race the eclipse. Restore three relays and escape through the Ark Gate.',
   instructions:'Raise a hand to shoulder level for takeoff, both to boost. Reach overhead to climb, lean to steer and squat to descend and brake.',
@@ -1862,7 +1908,7 @@ return {
   title: 'Meteor Catch',
   description: 'Catch falling meteors before they slip away.',
   instructions: 'Touch a meteor as it falls to earn five points. They speed up over time!',
-  duration: 30,
+  duration: 30, handTracking: 'none',
   background: ['#383572', '#101430'],
 
   create(random) {
@@ -1924,7 +1970,7 @@ return {
   duration:45,
   background:['#101437','#08304a'],
   decorations:false,
-  bodyTracking:true,
+  bodyTracking:true, handTracking:'pinch',
 
   create() {
     return {time:0,hold:0,pose:null,burst:null};
@@ -2055,7 +2101,7 @@ return {
   instructions: 'Sweep either hand or both through the fruit. Reach forward for a wider cut. You can also swipe with touch or mouse.',
   background: ['#6746ac', '#ff9775'],
   decorations: false,
-  smoothSwipes: true,
+  smoothSwipes: true, handTracking: 'palm',
   duration: 45,
 
   create(random) {
@@ -2428,7 +2474,7 @@ function announcer() {
 
 return {
   announcer,
-  title:'Tempo Circuit',courses,bodyTracking:true,decorations:false,
+  title:'Tempo Circuit',courses,bodyTracking:true,handTracking:'none',decorations:false,
   description:'Interval training for one or two. Match the coach and complete controlled reps.',
   instructions:'Warm up first. Stand far enough back to show your feet. For two players, stand side by side and stretch both arms out to calibrate.',
   background:['#09152c','#123d47'],duration:duration(courses[0]),

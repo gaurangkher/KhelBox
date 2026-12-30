@@ -986,6 +986,7 @@ const stage3D = (() => {
     return {
       id,title:p.title,duration:p.duration,background,decorations:false,hasModels:!!p.models?.length,
       smoothSwipes:rules.has(1),bodyTracking:body,
+      handTracking:rules.has(3)?'pinch':rules.has(1)?'palm':'none',
       description:'3D · '+[...rules].map(i=>actions[i]).join(' + ')+(hazard?' · Avoid red rings':''),
       instructions:[...rules].map(i=>cues[i]+'.').join(' ')+(hazard?' Avoid red rings.':'')+
         (p.combo?' Chain hits for bonuses.':'')+' Practice with touch or mouse.',
@@ -1199,6 +1200,7 @@ const world3D=(()=>{
     return {
       id,title:p.title,duration:p.duration,background,decorations:false,roaming:true,
       bodyTracking:true,smoothSwipes:rules.has(1),
+      handTracking:rules.has(3)?'pinch':rules.has(1)?'palm':'none',
       description:'Explore • Collect all '+total+' treasures. Use arrows or WASD to move.',
       instructions:'Raise a hand to walk, lean to turn and squat to back up. Or use the arrows or WASD. '+
         (rules.size===1&&rules.has(0)?'Walk up to treasures.':'Get close and use the action above each treasure. Practice with touch or mouse.')+
@@ -1541,6 +1543,7 @@ function projectGame(id, code) {
   return {
     id, title:p.title, duration:p.duration, background:landscapes[p.scene].slice(0,2),
     decorations:false, smoothSwipes:p.action===1,
+    handTracking:p.action===3?'pinch':p.action===1?'palm':'none',
     description:action+' to score.'+(hazards?' Avoid red rings.':''),
     instructions:hint+(hazards?' Avoid targets with red rings.':'')+
       (p.action===1?' Swipe with a mouse or finger to practice.':' Use touch or mouse to practice.'),
@@ -1625,10 +1628,34 @@ function hands(points,cal){
   }));
 }
 
+// One Euro filter: heavy smoothing at rest, almost none when moving fast,
+// so jitter dies without the fixed lag of a plain low-pass. The filtered
+// derivative doubles as the velocity used for render-time extrapolation.
+function oneEuro(point, last, dt) {
+  if (!last || !(dt > 0)) { point.vx = 0; point.vy = 0; return point }
+  const alpha = cutoff => 1 / (1 + 1 / (2 * Math.PI * cutoff * dt));
+  const aD = alpha(1);
+  const dx = (point.x - last.x) / dt, dy = (point.y - last.y) / dt;
+  point.vx = (last.vx ?? 0) + aD * (dx - (last.vx ?? 0));
+  point.vy = (last.vy ?? 0) + aD * (dy - (last.vy ?? 0));
+  // Adapt on raw speed so a fast swipe passes immediately; the filtered
+  // derivative above is only for extrapolation.
+  const speed = Math.min(Math.hypot(dx, dy), 6);
+  let a = alpha(3 + 12 * speed);
+  // Sub-centimetre board movement is mostly landmark jitter; damp it hard.
+  const distance = Math.hypot(point.x - last.x, point.y - last.y);
+  if (distance < .01) a *= .25 + .75 * distance / .01;
+  // A genuine swipe crosses this in one sample; never make it wait.
+  if (distance > .06) a = 1;
+  point.x = last.x + a * (point.x - last.x);
+  point.y = last.y + a * (point.y - last.y);
+  return point;
+}
+
 // The camera can reorder detections every frame. Keep each score tied to a
 // calibrated side, including when only the player on the right is visible.
 function createTracker(onSample, onClear) {
-  let slots = [], poses = [];
+  let slots = [], poses = [], lastLanes = [], lastSampleMs = 0, velocities = [];
   function observe(first, second, learning = false, handPoints = [], aspect, sampleMs = Date.now()) {
     const bodies = [first, second]
       .filter(p => Array.isArray(p) && p.length >= 33 && valid(p[11]) && valid(p[12]))
@@ -1656,16 +1683,41 @@ function createTracker(onSample, onClear) {
       if (distance > .24 || slots.some(s => s !== slot && Math.abs(nearest.center - s.center) <= distance)) return null;
       return playerPose(nearest, slot.bounds);
     });
-    const lanes = poses.map(pose => [15,16].filter(id => pose?.joints[id]).map(id => {
+    const dt = lastSampleMs ? clamp((sampleMs - lastSampleMs) / 1000, 1/60, .3) : 0;
+    const lanes = poses.map((pose, index) => [15,16].filter(id => pose?.joints[id]).map(id => {
       const {x,y,z} = pose.joints[id];
-      return {id, x:clamp(x,0,1), y:clamp(y,0,1), z};
+      const point = {id, x:clamp(x,0,1), y:clamp(y,0,1), z};
+      // A stalled camera must not smear the first frame after the gap, and
+      // calibration poses must not seed the filter for the round.
+      const last = !learning && dt && dt < .3 ? lastLanes[index]?.find(q => q.id === id) : null;
+      if (last) { last.vx = velocities[index]?.[id]?.vx ?? 0; last.vy = velocities[index]?.[id]?.vy ?? 0 }
+      oneEuro(point, last, dt);
+      (velocities[index] ??= {})[id] = {vx:point.vx ?? 0, vy:point.vy ?? 0};
+      delete point.vx; delete point.vy;
+      return point;
     }));
+    if (learning) { lastLanes = []; lastSampleMs = 0; velocities = [] }
+    else { lastLanes = lanes; lastSampleMs = sampleMs }
     if (learning) onClear?.();
     else onSample?.(lanes, poses, sampleMs);
     return {detected:bodies.length, lanes, visible:poses.map(Boolean), depth:poses.map(p => !!p?.depth),
       fingers:poses.map(p => p?.hands.length ?? 0)};
   }
-  return {observe, get poses() { return poses }, clear() { slots = []; poses = []; onClear?.(); }};
+  // Extrapolate the filtered lanes to render time, capped at 50 ms so a
+  // stopped hand never sails past where it actually stopped. Callers pass
+  // their render clock; the default matches Date.now-based sample times.
+  function predict(nowMs) {
+    if (nowMs == null) nowMs = lastSampleMs > 1e12 ? Date.now() : lastSampleMs;
+    const horizon = clamp((nowMs - lastSampleMs) / 1000, 0, .05);
+    if (!horizon) return lastLanes;
+    return lastLanes.map((lane, index) => lane.map(p => {
+      const vx = clamp(velocities[index]?.[p.id]?.vx ?? 0, -4, 4);
+      const vy = clamp(velocities[index]?.[p.id]?.vy ?? 0, -4, 4);
+      return {...p, x:clamp(p.x + vx * horizon, 0, 1), y:clamp(p.y + vy * horizon, 0, 1)};
+    }));
+  }
+  return {observe, predict, get poses() { return poses },
+    clear() { slots = []; poses = []; lastLanes = []; lastSampleMs = 0; velocities = []; onClear?.(); }};
 }
 
 // Give both boards the same sequence without coupling their game state or scores.
@@ -1698,22 +1750,6 @@ function collectSwipes(previous, input, aspect, path, interval) {
   return swipes;
 }
 
-// Filter once per camera sample, independently of display refresh. Small
-// movements settle gradually. A fast swipe reaches the measured point immediately.
-function stabilize(point, last, dt, aspect) {
-  if (!last) return;
-  const distance = Math.hypot((point.x-last.x)*aspect, point.y-last.y);
-  const speed = Math.max(0,distance-.009)/dt;
-  const response = clamp(Math.max(speed/1.1, (distance-.01)/.045), 0, 1);
-  const gain = 1 - Math.exp(-dt/.11)*(1-response);
-  point.x = last.x + (point.x-last.x)*gain;
-  point.y = last.y + (point.y-last.y)*gain;
-  if (point.z != null && last.z != null) {
-    const depthGain = Math.max(gain, Math.min(1, Math.abs(point.z-last.z)*3));
-    point.z = last.z + (point.z-last.z)*depthGain;
-  }
-}
-
 function clearBoardInput(board) {
   board.previous.clear();
   board.previousPalms.clear();
@@ -1729,8 +1765,12 @@ function queueMotion(board, wrists, pose, ms, aspect) {
   const last = board.lastSample;
   const interval = last ? clamp((ms-last.ms)/1000, .012, .15) : 0;
   const palms = pose.hands.map(hand => hand.palm).filter(Boolean);
-  for (const p of wrists) stabilize(p, last?.wrists.find(q => q.id === p.id), interval, aspect);
-  for (const p of palms) stabilize(p, last?.palms.find(q => q.id === p.id), interval, aspect);
+  for (const p of palms) {
+    const previous = last?.palms.find(q => q.id === p.id);
+    const z = p.z;
+    oneEuro(p, previous, interval);
+    if (z != null && previous?.z != null) p.z = previous.z + (z - previous.z) * .5;
+  }
   board.lastSample = {wrists, palms, ms, interval};
   // Keep intermediate turns, including a complete out-and-back between draws.
   if (board.samples.length === 8) {
@@ -1742,8 +1782,12 @@ function queueMotion(board, wrists, pose, ms, aspect) {
 }
 
 function createArcade(games, random = Math.random) {
-  const metadata = ({id,title,description,instructions,duration,background,decorations,bodyTracking,smoothSwipes,roaming,hasModels,courses}) =>
-    ({id,title,description,instructions,duration,background,decorations,bodyTracking,smoothSwipes,roaming,hasModels,courses});
+  const metadata = ({id,title,description,instructions,duration,background,decorations,bodyTracking,smoothSwipes,roaming,hasModels,courses,handTracking}) =>
+    ({id,title,description,instructions,duration,background,decorations,bodyTracking,smoothSwipes,roaming,hasModels,courses,
+      // 'none' skips the hand model entirely, 'palm' runs it every frame for
+      // palm swipes, 'pinch' runs it at half rate. Games that predate the
+      // field keep the old always-on finger tracking.
+      handTracking:['none','palm','pinch'].includes(handTracking) ? handTracking : 'pinch'});
   const catalog = games.map(metadata);
   const builtIn = games.length;
   games = games.slice();
@@ -1824,8 +1868,10 @@ function createArcade(games, random = Math.random) {
       const dt = clamp(seconds, 0, .15);
       remaining = Math.max(0, remaining - dt);
       if (remaining > 0 && dt > 0) {
+        const predicted = tracker.predict();
         boards.forEach(({state, rng, previous, previousPalms, samples}, index) => {
-          const input = index === 0 ? points : secondPoints;
+          const supplied = index === 0 ? points : secondPoints;
+          const input = supplied.length && predicted[index]?.length ? predicted[index] : supplied;
           const hits = ({x, y}, radius) =>
             input.some(p => Math.hypot((p.x - x) * aspect, p.y - y) < radius);
           const pose = tracker.poses[index] ?? null;
@@ -1863,7 +1909,7 @@ return {
   title: 'Star Garden',
   description: 'Reach for glowing seeds. Grow your garden.',
   instructions: 'Hold a hand, finger or mouse over each glowing seed.',
-  duration: 45,
+  duration: 45, handTracking: 'none',
   background: ['#32634c', '#102b2a'],
 
   create(random) {
@@ -2336,7 +2382,7 @@ function drawFlight(s,view,menu=false) {
   return out;
 }
 return {
-  title:'Ion Drift',duration:180,roaming:true,bodyTracking:true,decorations:false,
+  title:'Ion Drift',duration:180,roaming:true,bodyTracking:true,handTracking:'none',decorations:false,
   background:['#090c25','#ec7496'],
   description:'Race the eclipse. Restore three relays and escape through the Ark Gate.',
   instructions:'Raise a hand to shoulder level for takeoff, both to boost. Reach overhead to climb, lean to steer and squat to descend and brake.',
@@ -2373,7 +2419,7 @@ return {
   title: 'Meteor Catch',
   description: 'Catch falling meteors before they slip away.',
   instructions: 'Touch a meteor as it falls to earn five points. They speed up over time!',
-  duration: 30,
+  duration: 30, handTracking: 'none',
   background: ['#383572', '#101430'],
 
   create(random) {
@@ -2435,7 +2481,7 @@ return {
   duration:45,
   background:['#101437','#08304a'],
   decorations:false,
-  bodyTracking:true,
+  bodyTracking:true, handTracking:'pinch',
 
   create() {
     return {time:0,hold:0,pose:null,burst:null};
@@ -2566,7 +2612,7 @@ return {
   instructions: 'Sweep either hand or both through the fruit. Reach forward for a wider cut. You can also swipe with touch or mouse.',
   background: ['#6746ac', '#ff9775'],
   decorations: false,
-  smoothSwipes: true,
+  smoothSwipes: true, handTracking: 'palm',
   duration: 45,
 
   create(random) {
@@ -2939,7 +2985,7 @@ function announcer() {
 
 return {
   announcer,
-  title:'Tempo Circuit',courses,bodyTracking:true,decorations:false,
+  title:'Tempo Circuit',courses,bodyTracking:true,handTracking:'none',decorations:false,
   description:'Interval training for one or two. Match the coach and complete controlled reps.',
   instructions:'Warm up first. Stand far enough back to show your feet. For two players, stand side by side and stretch both arms out to calibrate.',
   background:['#09152c','#123d47'],duration:duration(courses[0]),
@@ -3116,6 +3162,102 @@ function importModel(name,buffer,tint=0x52e3ce) {
   check(clean.length);
   const title=Array.from(name.replace(/\.[^.]*$/,'').replace(/[\x00-\x1f]/g,'').trim()).slice(0,16).join('');
   return {name:title||'Model',vertices:normalized,faces:clean};
+}
+// Lucas-Kanade optical flow for a handful of points (the wrists) on a small
+// grayscale frame. The pose model says where the wrist is a few times a
+// second; flow says where it just moved, every camera frame in between.
+// Pure functions over {data:Uint8Array, width, height} so they run in the
+// tracking worker and under node tests alike.
+
+function downsampleGray(gray) {
+  const width = gray.width >> 1, height = gray.height >> 1;
+  const data = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = (2 * y) * gray.width + 2 * x;
+      data[y * width + x] = (gray.data[i] + gray.data[i + 1] +
+        gray.data[i + gray.width] + gray.data[i + gray.width + 1]) >> 2;
+    }
+  }
+  return {data, width, height};
+}
+
+function sampleGray(gray, x, y) {
+  const x0 = Math.max(0, Math.min(gray.width - 2, Math.floor(x)));
+  const y0 = Math.max(0, Math.min(gray.height - 2, Math.floor(y)));
+  const fx = Math.max(0, Math.min(1, x - x0)), fy = Math.max(0, Math.min(1, y - y0));
+  const i = y0 * gray.width + x0, d = gray.data, w = gray.width;
+  return d[i] * (1 - fx) * (1 - fy) + d[i + 1] * fx * (1 - fy) +
+    d[i + w] * (1 - fx) * fy + d[i + w + 1] * fx * fy;
+}
+
+// Track points (pixel coordinates in prev) into curr. Returns new points
+// with ok=false where the patch has too little texture or the solve fails;
+// callers keep the last model position for those.
+function lkTrack(prev, curr, points) {
+  const levels = [[prev, curr]];
+  for (let i = 0; i < 2; i++) {
+    const [p, c] = levels[i];
+    if (p.width < 64 || p.height < 48) break;
+    levels.push([downsampleGray(p), downsampleGray(c)]);
+  }
+  const radius = 4;
+  return points.map(point => {
+    let gx = 0, gy = 0, ok = true;
+    for (let level = levels.length - 1; level >= 0 && ok; level--) {
+      const [p, c] = levels[level];
+      const scale = 1 / (1 << level);
+      const px = point.x * scale, py = point.y * scale;
+      let dx = gx * scale, dy = gy * scale;
+      for (let iteration = 0; iteration < 8; iteration++) {
+        let sxx = 0, sxy = 0, syy = 0, sxt = 0, syt = 0;
+        for (let wy = -radius; wy <= radius; wy++) {
+          for (let wx = -radius; wx <= radius; wx++) {
+            const x = px + wx, y = py + wy;
+            if (x < 1 || y < 1 || x > p.width - 2 || y > p.height - 2) continue;
+            const ix = (sampleGray(p, x + 1, y) - sampleGray(p, x - 1, y)) / 2;
+            const iy = (sampleGray(p, x, y + 1) - sampleGray(p, x, y - 1)) / 2;
+            const it = sampleGray(c, x + dx, y + dy) - sampleGray(p, x, y);
+            sxx += ix * ix; sxy += ix * iy; syy += iy * iy;
+            sxt += ix * it; syt += iy * it;
+          }
+        }
+        const det = sxx * syy - sxy * sxy;
+        // Reject flat patches: the smaller eigenvalue must carry signal.
+        const trace = sxx + syy;
+        const minEigen = trace / 2 - Math.sqrt(Math.max(0, trace * trace / 4 - det));
+        if (!(det > 0) || minEigen < 40) { ok = false; break }
+        const stepX = (-syy * sxt + sxy * syt) / det;
+        const stepY = (sxy * sxt - sxx * syt) / det;
+        dx += stepX; dy += stepY;
+        if (Math.abs(stepX) < .01 && Math.abs(stepY) < .01) break;
+      }
+      gx = dx / scale; gy = dy / scale;
+      // A jump this large in one frame is a lost patch, not a wrist.
+      if (Math.hypot(gx, gy) > p.width * .25) ok = false;
+    }
+    return ok
+      ? {x: point.x + gx, y: point.y + gy, ok: true}
+      : {x: point.x, y: point.y, ok: false};
+  });
+}
+
+// Grayscale thumbnail of a bitmap/video/canvas at flow resolution.
+function toGray(image, width = 256) {
+  const sourceWidth = image.width || image.videoWidth;
+  const sourceHeight = image.height || image.videoHeight;
+  const height = Math.max(1, Math.round(width * sourceHeight / sourceWidth));
+  const canvas = typeof OffscreenCanvas === 'function'
+    ? new OffscreenCanvas(width, height)
+    : Object.assign(document.createElement('canvas'), {width, height});
+  const ctx = canvas.getContext('2d', {willReadFrequently: true});
+  ctx.drawImage(image, 0, 0, width, height);
+  const rgba = ctx.getImageData(0, 0, width, height).data;
+  const data = new Uint8Array(width * height);
+  for (let i = 0, j = 0; j < data.length; i += 4, j++) {
+    data[j] = (rgba[i] * 77 + rgba[i + 1] * 150 + rgba[i + 2] * 29) >> 8;
+  }
+  return {data, width, height};
 }
 // Canvas presentation for Ion Drift. The simulation and projected world also run on TV.
 function flightDeck() {
@@ -3677,6 +3819,31 @@ $('game').onchange = () => {
   try {history.replaceState(null,'',location.pathname+location.search+'#'+game.id)} catch {}
 };
 function send(action){window.webkit.messageHandlers.khelbox.postMessage(action)}
+// What the camera pipeline should run right now. Calibration always looks
+// for two players and never needs fingers; a round locks capacity to the
+// calibrated players and runs the hand model only if the game reads it.
+function trackingConfig() {
+  const playing = !!round?.playing;
+  return {
+    players: playing ? Math.min(2, Math.max(1, lanes.length || 1)) : 2,
+    handMode: playing ? (game.handTracking || 'pinch') : 'none',
+    benchmark: !playing,
+    flow: playing
+  };
+}
+let sentConfig = '', hubSource = null;
+function syncTrackingConfig() {
+  const config = trackingConfig();
+  const key = `config:${config.players}:${config.handMode}:${config.benchmark?1:0}`;
+  if (key === sentConfig) return;
+  if (native && mode === 'camera') { sentConfig = key; send(key) }
+  else if (mode === 'hub') {
+    sentConfig = key;
+    // Older hubs have no config endpoint; their poll path carries it instead.
+    fetch(`config?players=${config.players}&hands=${config.handMode}&bench=${config.benchmark?1:0}`,
+      {cache:'no-store'}).catch(() => {});
+  }
+}
 function fresh() {
   return frame && frame.ageMs + performance.now() - lastFrame < 800;
 }
@@ -3712,7 +3879,11 @@ function accept(f,sampleMs=performance.now()) {
   lastFrame = performance.now();
   if (fresh()) updatePlayers(sampleMs);
   else arcade.clearInput();
-  $('metrics').textContent = `${Number(f.fps||0).toFixed(1)} FPS · ${f.inferenceMs||0} ms inference`;
+  syncTrackingConfig();
+  const split = f.poseMs != null
+    ? ` (${Math.round(f.poseMs)} pose${f.handMs ? ' + ' + Math.round(f.handMs) + ' hand' : ''})` : '';
+  $('metrics').textContent = `${Number(f.fps||0).toFixed(1)} FPS · ${f.inferenceMs||0} ms inference${split}` +
+    (f.delegate ? ' · ' + f.delegate : '');
 }
 window.khelboxFrame=f=>{if(mode==='camera')accept(f)};
 window.khelboxStatus=s=>{$('metrics').textContent=s};
@@ -3790,6 +3961,7 @@ function resetRound() {
     if(mode==='demo')show('Follow along','Animated coach and timer only. Change mode to enable camera feedback.');
     if(duo)show('Two players ready','Stay on your sides. Each player gets individual cues and reps count toward a team total.');
   }
+  syncTrackingConfig();
 }
 function begin() {
   if (mode !== 'demo' && !tracking()) return;
@@ -3812,58 +3984,155 @@ function begin() {
   $('time').textContent = game.courses?workClock(round.remaining):round.remaining;
   $('overlay').hidden = true;
   prev = performance.now();
+  syncTrackingConfig();
 }
-function stop(){epoch++;cameraSession?.close();cameraSession=null;stream?.getTracks().forEach(t=>t.stop());stream=null;$('preview').srcObject=null;if(native&&mode==='camera')send('stop');mode='none';frame=null;clearPlayers();pointer=[];round=null;$('cameraPanel').hidden=true;$('hubPanel').hidden=true;$('preview').hidden=false;$('connection').textContent='Choose a controller';$('calStatus').textContent='Calibration required';resetRound()}
+function stop(){sentConfig='';hubSource?.close();hubSource=null;epoch++;cameraSession?.close();cameraSession=null;stream?.getTracks().forEach(t=>t.stop());stream=null;$('preview').srcObject=null;if(native&&mode==='camera')send('stop');mode='none';frame=null;clearPlayers();pointer=[];round=null;$('cameraPanel').hidden=true;$('hubPanel').hidden=true;$('preview').hidden=false;$('connection').textContent='Choose a controller';$('calStatus').textContent='Calibration required';resetRound()}
 // The same detectors run inside a worker or directly on older browsers.
+// GPU first, with CPU fallback: for models this small the GPU sync overhead
+// can lose, so before the first round we time 24 frames and, if the GPU
+// median is slow, trial the CPU for 24 frames and keep the faster delegate.
 async function loadDetector({base, poseURL, handURL}) {
   const {FilesetResolver, PoseLandmarker, HandLandmarker} = await import(base+'/vision_bundle.mjs');
   const files = await FilesetResolver.forVisionTasks(base+'/wasm');
-  const options = modelAssetPath => ({baseOptions:{modelAssetPath,delegate:'CPU'},runningMode:'VIDEO'});
-  const body = await PoseLandmarker.createFromOptions(files,{...options(poseURL),numPoses:2});
-  let hands, capacity = 2;
-  try { hands = await HandLandmarker.createFromOptions(files,{...options(handURL),numHands:4}) }
-  catch (error) { console.warn('Hand model unavailable, using body landmarks', error) }
+  let body, hands, delegate = 'GPU', capacity = 2, lastHands, frame = 0;
+  let prevGray = null, flowSeeds = [];
+  const bench = {phase:'gpu', samples:[], gpuMedian:null};
+  async function build(nextDelegate, players = capacity) {
+    const options = modelAssetPath => ({baseOptions:{modelAssetPath,delegate:nextDelegate},runningMode:'VIDEO',
+      ...(nextDelegate === 'GPU' && typeof OffscreenCanvas === 'function'
+        ? {canvas:new OffscreenCanvas(1,1)} : {})});
+    const nextBody = await PoseLandmarker.createFromOptions(files,{...options(poseURL),numPoses:players});
+    let nextHands = null;
+    try { nextHands = await HandLandmarker.createFromOptions(files,{...options(handURL),numHands:2*players}) }
+    catch (error) { console.warn('Hand model unavailable, using body landmarks', error) }
+    body?.close(); hands?.close();
+    body = nextBody; hands = nextHands; delegate = nextDelegate;
+    capacity = players; lastHands = undefined; frame = 0;
+  }
+  try { await build('GPU') }
+  catch (error) {
+    console.warn('GPU tracking unavailable, using CPU', error);
+    bench.phase = 'done';
+    await build('CPU');
+  }
+  const median = values => values.slice().sort((a,b) => a-b)[values.length >> 1];
   return {
-    async detect(image,time,players) {
+    async detect(image,time,players,handMode = 'none',benchmark = false,onPose = null,flow = false) {
+      const started = performance.now();
       // Searching for a missing second player forces extra detection passes.
       // Restore full capacity between rounds so another player can calibrate.
       if (capacity !== players) {
         await body.setOptions({numPoses:players});
         await hands?.setOptions({numHands:2*players});
         capacity = players;
+        lastHands = undefined;
       }
-      const [points = [],secondPoints] = cameraJoints(body.detectForVideo(image,time));
-      let handPoints;
-      if (hands) {
-        try { handPoints = cameraJoints(hands.detectForVideo(image,time),true,true) }
+      let result;
+      try { result = body.detectForVideo(image,time) }
+      catch (error) {
+        // A GPU delegate that fails at inference time falls back to CPU
+        // once, then tracking continues on this frame.
+        if (delegate !== 'GPU') throw error;
+        bench.phase = 'done';
+        await build('CPU', players);
+        result = body.detectForVideo(image,time);
+      }
+      const [points = [],secondPoints] = cameraJoints(result);
+      const poseMs = performance.now() - started;
+      // Seed optical flow from the model's wrists; flow frames between
+      // inferences then move them at camera rate. Points are mirrored for
+      // display, the gray frame is raw, hence 1-x.
+      if (flow) {
+        try {
+          prevGray = toGray(image);
+          flowSeeds = [points, secondPoints].flatMap((pose, player) =>
+            [15,16].filter(id => pose?.[id]?.confidence >= .55)
+              .map(id => ({player, id, x:(1 - pose[id].x) * prevGray.width,
+                           y:pose[id].y * prevGray.height})));
+        } catch { prevGray = null; flowSeeds = [] }
+      } else { prevGray = null; flowSeeds = [] }
+      let handPoints, handMs = 0;
+      frame++;
+      // Pinch only needs finger state, so run it on alternate frames and
+      // reuse the last result between; palm swipes need every frame.
+      const runHands = hands && handMode !== 'none' &&
+        (handMode !== 'pinch' || frame % 2 === 1 || !lastHands);
+      if (runHands) {
+        // Publish the pose now; fingers refine it when they land instead of
+        // holding the whole frame hostage to the second model.
+        onPose?.({points,secondPoints,delegate,poseMs});
+        const handStarted = performance.now();
+        try { handPoints = cameraJoints(hands.detectForVideo(image,time),true,true); lastHands = handPoints }
         catch (error) {
           console.warn('Hand tracking stopped, keeping body tracking', error);
           hands.close();
           hands = null;
+          lastHands = undefined;
+        }
+        handMs = performance.now() - handStarted;
+      } else if (hands && handMode === 'pinch') handPoints = lastHands;
+      if (benchmark && bench.phase !== 'done') {
+        bench.samples.push(performance.now() - started);
+        if (bench.samples.length >= 24) {
+          const med = median(bench.samples);
+          bench.samples = [];
+          if (bench.phase === 'gpu') {
+            bench.gpuMedian = med;
+            if (med <= 28) bench.phase = 'done';
+            else {
+              bench.phase = 'cpu';
+              try { await build('CPU', players) } catch { bench.phase = 'done' }
+            }
+          } else {
+            bench.phase = 'done';
+            if (med >= bench.gpuMedian) {
+              try { await build('GPU', players) } catch { /* keep the CPU detector */ }
+            }
+          }
         }
       }
-      return {points,secondPoints,handPoints};
+      return {points,secondPoints,handPoints,delegate,poseMs,handMs};
     },
-    close() { hands?.close(); body.close() }
+    flow(image) {
+      const gray = toGray(image);
+      if (!prevGray || !flowSeeds.length || gray.width !== prevGray.width) {
+        prevGray = gray;
+        return null;
+      }
+      const tracked = lkTrack(prevGray, gray, flowSeeds);
+      prevGray = gray;
+      flowSeeds = flowSeeds.map((seed, i) => tracked[i].ok
+        ? {...seed, x:tracked[i].x, y:tracked[i].y} : seed);
+      return flowSeeds.map((seed, i) => ({player:seed.player, id:seed.id,
+        x:1 - seed.x / gray.width, y:seed.y / gray.height, ok:tracked[i].ok}));
+    },
+    close() { hands?.close(); body?.close() }
   };
 }
 
 function cameraWorker() {
-  let detector;
-  self.onmessage = async ({data}) => {
+  let detector, chain = Promise.resolve();
+  // Serialize: a flow frame captured during inference must track from the
+  // inference frame, in capture order, not race it.
+  self.onmessage = ({data}) => { chain = chain.then(() => handle(data)) };
+  async function handle(data) {
     try {
       if (data.config) {
         detector = await loadDetector(data.config);
         self.postMessage({ready:true});
+      } else if (data.flowImage) {
+        self.postMessage({flow:detector.flow(data.flowImage)});
       } else {
-        self.postMessage(await detector.detect(data.image,data.time,data.players));
+        self.postMessage(await detector.detect(data.image,data.time,data.players,data.handMode,data.benchmark,
+          pose => self.postMessage({pose}),data.flow));
       }
     } catch (error) {
       self.postMessage({error:String(error)});
     } finally {
       data.image?.close();
+      data.flowImage?.close();
     }
-  };
+  }
 }
 
 function runTracking(video) {
@@ -3874,7 +4143,7 @@ function runTracking(video) {
     handURL:absolute('https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task')
   };
   let worker, detector, timer, callback, closed = false;
-  let lastVideo = -1, started = 0, seq = 0, fps = 0, busy = false, pending = false;
+  let lastVideo = -1, started = 0, seq = 0, fps = 0, busy = false, pending = false, flowBusy = false;
   const videoClock = typeof video.requestVideoFrameCallback === 'function';
   function schedule() {
     callback = videoClock ? video.requestVideoFrameCallback(onFrame) : requestAnimationFrame(onFrame);
@@ -3890,8 +4159,30 @@ function runTracking(video) {
     schedule();
     if (video.readyState < 2 || (!videoClock && video.currentTime === lastVideo)) return;
     lastVideo = video.currentTime;
-    if (busy) pending = true;
-    else sample();
+    if (busy) {
+      pending = true;
+      // Between inferences, track the wrists optically at camera rate.
+      if (worker && round?.playing && !flowBusy) flowSample();
+    } else sample();
+  }
+  async function flowSample() {
+    flowBusy = true;
+    try {
+      const image = await createImageBitmap(video,{resizeWidth:256,
+        resizeHeight:Math.max(1,Math.round(256*video.videoHeight/video.videoWidth))});
+      if (closed || !worker) { image.close(); flowBusy = false; return }
+      worker.postMessage({flowImage:image},[image]);
+    } catch { flowBusy = false }
+  }
+  function flowResult(flowPoints) {
+    flowBusy = false;
+    if (closed || !flowPoints?.length || !frame) return;
+    const merge = (points, player) => points?.map((point, id) => {
+      const flow = flowPoints.find(f => f.player === player && f.id === id && f.ok);
+      return flow && point ? {...point, x:flow.x, y:flow.y} : point;
+    });
+    accept({...frame, points:merge(frame.points,0), secondPoints:merge(frame.secondPoints,1),
+      seq:++seq, ageMs:0, flow:true}, performance.now());
   }
   function ready() {
     if (!round?.playing) show('Stretch both arms out','Stand alone or side by side, then select Calibrate arms.');
@@ -3899,10 +4190,17 @@ function runTracking(video) {
   }
   function finish(result) {
     if (closed) return;
-    accept({...result, version:1, seq:++seq, ageMs:0, fps,
-      inferenceMs:Math.round(performance.now()-started), imageAspect:video.videoWidth/video.videoHeight},started);
+    const inferenceMs = Math.round(performance.now()-started);
+    accept({...result, version:1, seq:++seq, ageMs:inferenceMs, fps, inferenceMs,
+      imageAspect:video.videoWidth/video.videoHeight},started);
     busy = false;
     if (pending) sample();
+  }
+  function poseFirst(pose) {
+    if (closed) return;
+    accept({...pose, version:1, seq, ageMs:Math.round(performance.now()-started), fps,
+      inferenceMs:Math.round(pose.poseMs), handPoints:frame?.handPoints,
+      imageAspect:video.videoWidth/video.videoHeight},started);
   }
   // One in-flight frame at most. Always read the newest camera image instead
   // of building up an inference backlog on a slow device.
@@ -3915,12 +4213,17 @@ function runTracking(video) {
       fps = fps ? .85*fps + .15*current : current;
     }
     started = time;
-    const players = game.smoothSwipes && round?.playing && !round.second ? 1 : 2;
+    const config = trackingConfig();
     try {
-      if (!worker) return finish(await detector.detect(video,time,players));
-      const image = await createImageBitmap(video);
+      if (!worker) return finish(await detector.detect(video,time,config.players,config.handMode,config.benchmark,poseFirst,config.flow));
+      // The models work on 224/256px crops; feeding them more pixels only
+      // costs copy and preprocess time.
+      const image = video.videoWidth > 512
+        ? await createImageBitmap(video,{resizeWidth:512,
+            resizeHeight:Math.max(1,Math.round(512*video.videoHeight/video.videoWidth))})
+        : await createImageBitmap(video);
       if (closed || !worker) { image.close(); return }
-      worker.postMessage({image,time,players},[image]);
+      worker.postMessage({image,time,...config},[image]);
     } catch (error) {
       if (closed) return;
       if (worker) fallback(error);
@@ -3931,7 +4234,7 @@ function runTracking(video) {
     if (closed) return;
     clearTimeout(timer);
     cancel();
-    busy = pending = false;
+    busy = pending = flowBusy = false;
     worker?.terminate();
     worker = null;
     if (error) console.warn('Using main-thread tracking',error);
@@ -3946,7 +4249,7 @@ function runTracking(video) {
   }
   if (typeof Worker === 'function' && typeof OffscreenCanvas === 'function' && typeof createImageBitmap === 'function') {
     // Keep the standalone web page self-contained. Only bundled code runs here.
-    const source = [cameraJoints.toString(),loadDetector.toString(),'('+cameraWorker.toString()+')()'];
+    const source = [cameraJoints.toString(),downsampleGray.toString(),sampleGray.toString(),lkTrack.toString(),toGray.toString(),loadDetector.toString(),'('+cameraWorker.toString()+')()'];
     let url;
     try {
       url = URL.createObjectURL(new Blob(source,{type:'text/javascript'}));
@@ -3955,6 +4258,8 @@ function runTracking(video) {
         if (closed || !worker) return;
         if (data.error) fallback(data.error);
         else if (data.ready) { clearTimeout(timer); ready() }
+        else if (data.pose) poseFirst(data.pose);
+        else if ('flow' in data) flowResult(data.flow);
         else finish(data);
       };
       worker.onerror = event => { if (worker) fallback(event.message) };
@@ -3976,10 +4281,10 @@ function runTracking(video) {
 }
 async function startCamera(){
  stop();mode='camera';const id=epoch;$('cameraPanel').hidden=false;$('preview').hidden=native;buttons();show('Getting the camera ready','Allow camera access, then step back so your shoulders and wrists are visible.');
- if(native){send('start');show('Stretch both arms out','Stand alone or side by side, then select Calibrate arms.');return}
+ if(native){sentConfig='';send('start');syncTrackingConfig();show('Stretch both arms out','Stand alone or side by side, then select Calibrate arms.');return}
  if(!navigator.mediaDevices?.getUserMedia){stop();show('Camera needs HTTPS','Open KhelBox using HTTPS or localhost, or use touch / mouse.');return}
  try{
-  const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{width:{ideal:640},height:{ideal:480},facingMode:'user'}});if(id!==epoch){s.getTracks().forEach(t=>t.stop());return}stream=s;$('preview').srcObject=s;await $('preview').play();if(id!==epoch)return;
+  const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{width:{ideal:512},height:{ideal:384},frameRate:{ideal:60},facingMode:'user'}});if(id!==epoch){s.getTracks().forEach(t=>t.stop());return}stream=s;$('preview').srcObject=s;await $('preview').play();if(id!==epoch)return;
   $('metrics').textContent='Loading motion model…';
   cameraSession = runTracking($('preview'));
  }catch(e){if(id===epoch){stop();show('Camera unavailable',e.name==='NotAllowedError'?'Allow camera access in browser settings, then retry.':String(e.message||e))}}
@@ -3990,7 +4295,9 @@ async function pollHub() {
     const start = performance.now(), controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(),900);
     try {
-      const response = await fetch('pose',{cache:'no-store',signal:controller.signal});
+      const config = trackingConfig();
+      const response = await fetch(`pose?players=${config.players}&hands=${config.handMode}&bench=${config.benchmark?1:0}`,
+        {cache:'no-store',signal:controller.signal});
       if (!response.ok) throw Error('Disconnected');
       const data = await response.json();
       if (id === epoch) accept(data);
@@ -4004,6 +4311,29 @@ async function pollHub() {
     const delay = frame ? Math.max(0,1000/30 - (performance.now()-start)) : 250;
     await new Promise(resolve => setTimeout(resolve,delay));
   }
+}
+// Push transport: the hub sends each landmark frame as it is produced
+// instead of the receiver polling at 30 Hz and waiting out the interval.
+// Falls back to polling if the hub predates the events endpoint.
+function connectHub() {
+  const id = epoch;
+  if (typeof EventSource !== 'function') { pollHub(); return }
+  const config = trackingConfig();
+  const source = new EventSource(
+    `events?players=${config.players}&hands=${config.handMode}&bench=${config.benchmark?1:0}`);
+  hubSource = source;
+  sentConfig = `config:${config.players}:${config.handMode}:${config.benchmark?1:0}`;
+  let opened = false;
+  source.onopen = () => { opened = true };
+  source.onmessage = event => {
+    if (id !== epoch) return;
+    try { accept(JSON.parse(event.data)) } catch { /* keep the stream */ }
+  };
+  source.onerror = () => {
+    if (id !== epoch) return;
+    if (!opened) { source.close(); if (hubSource === source) hubSource = null; pollHub() }
+    else $('connection').textContent = 'Motion hub disconnected';
+  };
 }
 $('camera').onclick=startCamera;$('demo').onclick=()=>{stop();mode='demo';$('connection').textContent='Touch / mouse mode';buttons();begin()};$('play').onclick=begin;$('reset').onclick=()=>mode==='none'?stop():resetRound();$('stop').onclick=()=>{stop();if(receiver)connectReceiver()};$('calibrate').onclick=()=>{clearPlayers();
   calPending = true;
@@ -4091,7 +4421,7 @@ function render(now){
  const dt=document.hidden?0:(now-prev)/1000;prev=now;const rect=canvas.getBoundingClientRect(),dpr=Math.min(devicePixelRatio,2),w=Math.round(rect.width*dpr),h=Math.round(rect.height*dpr);if(w<1||h<1){requestAnimationFrame(render);return}if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
  $('play').disabled = mode !== 'demo' && !tracking();
  const duo = lanes.length === 2;
- const inputs = mode === 'demo' ? [pointer] : fresh() ? lanes : [];
+ const inputs = mode === 'demo' ? [pointer] : fresh() ? arcade.tracker.predict(now) : [];
  const boardWidth = duo ? w / 2 : w;
  const g=ctx.createLinearGradient(0,0,w,h);g.addColorStop(0,game.background[0]);g.addColorStop(1,game.background[1]);ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
  if (game.decorations !== false) for(let i=0;i<34;i++){let x=(i*137.5%100)/100*w,y=(i*37.1%100)/100*h;ctx.fillStyle=i%3?'#8cbd771f':'#f4d98e28';ctx.beginPath();ctx.ellipse(x,y,w*.018,h*.012,i,0,Math.PI*2);ctx.fill()}
@@ -4162,7 +4492,7 @@ function render(now){
  }
  requestAnimationFrame(render)
 } requestAnimationFrame(render);
-function connectReceiver(){mode='hub';$('connection').textContent='Connecting to motion hub';show('Connect your motion hub','One or two players can stand side by side and calibrate.');buttons();pollHub()}
+function connectReceiver(){mode='hub';$('connection').textContent='Connecting to motion hub';show('Connect your motion hub','One or two players can stand side by side and calibrate.');buttons();connectHub()}
 const initialGame = arcade.catalog.find(entry => entry.id === location.hash?.slice(1));
 selectGame((initialGame || arcade.catalog[0]).id);
 if(receiver)connectReceiver();
