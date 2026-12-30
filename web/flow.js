@@ -31,9 +31,9 @@ function sampleGray(gray, x, y) {
 // callers keep the last model position for those.
 export function lkTrack(prev, curr, points) {
   const levels = [[prev, curr]];
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < 3; i++) {
     const [p, c] = levels[i];
-    if (p.width < 64 || p.height < 48) break;
+    if (p.width < 32 || p.height < 24) break;
     levels.push([downsampleGray(p), downsampleGray(c)]);
   }
   const radius = 4;
@@ -69,7 +69,7 @@ export function lkTrack(prev, curr, points) {
       }
       gx = dx / scale; gy = dy / scale;
       // A jump this large in one frame is a lost patch, not a wrist.
-      if (Math.hypot(gx, gy) > p.width * .25) ok = false;
+      if (Math.hypot(gx, gy) > prev.width * .25) ok = false;
     }
     return ok
       ? {x: point.x + gx, y: point.y + gy, ok: true}

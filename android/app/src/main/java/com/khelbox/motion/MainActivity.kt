@@ -106,9 +106,9 @@ class FlowSeed(val player: Int, val id: Int, var x: Double, var y: Double, var o
 
 fun lkTrack(prev: Gray, curr: Gray, seeds: List<FlowSeed>) {
     val levels = mutableListOf(prev to curr)
-    while (levels.size < 3) {
+    while (levels.size < 4) {
         val (p, c) = levels.last()
-        if (p.width < 64 || p.height < 48) break
+        if (p.width < 32 || p.height < 24) break
         levels.add(p.downsample() to c.downsample())
     }
     val radius = 4
@@ -141,7 +141,7 @@ fun lkTrack(prev: Gray, curr: Gray, seeds: List<FlowSeed>) {
                 if (kotlin.math.abs(stepX) < .01 && kotlin.math.abs(stepY) < .01) break
             }
             gx = dx / scale; gy = dy / scale
-            if (kotlin.math.hypot(gx, gy) > p.width * .25) ok = false
+            if (kotlin.math.hypot(gx, gy) > prev.width * .25) ok = false
         }
         seed.ok = ok
         if (ok) { seed.x += gx; seed.y += gy }
@@ -164,17 +164,18 @@ fun grayOf(bitmap: Bitmap, width: Int = 256): Gray {
 }
 
 class MotionServer(private val context: Context, private val token: String, private val frame: () -> Frame,
-                   private val configure: (Int, String, Boolean) -> Unit = { _, _, _ -> }): NanoHTTPD(8765) {
+                   private val configure: (Int?, String?, Boolean?) -> Unit = { _, _, _ -> }): NanoHTTPD(8765) {
     // Server-sent events clients. Each has a bounded queue and its own
     // writer thread, so a slow receiver drops frames instead of stalling
     // inference or the other receivers.
     private inner class SseClient {
-        val input = PipedInputStream(65536)
+        val input = PipedInputStream(16384)
         private val output = PipedOutputStream(input)
         private val queue = ArrayBlockingQueue<ByteArray>(2)
         @Volatile var open = true
+        private var writer: Thread? = null
         init {
-            Thread {
+            writer = Thread {
                 try {
                     while(open) {
                         val bytes = queue.take()
@@ -188,12 +189,24 @@ class MotionServer(private val context: Context, private val token: String, priv
         }
         fun close() {
             open = false
+            writer?.interrupt()
             clients.remove(this)
             runCatching { output.close() }
             runCatching { input.close() }
         }
     }
     private val clients = CopyOnWriteArrayList<SseClient>()
+    init {
+        // Heartbeat so dead receivers surface as write errors and proxies
+        // do not reap idle streams between rounds.
+        Thread {
+            while(true) {
+                Thread.sleep(15000)
+                val bytes = ": hb\n\n".toByteArray(Charsets.UTF_8)
+                for(client in clients) client.offer(bytes)
+            }
+        }.apply { isDaemon = true; start() }
+    }
     fun publish(f: Frame) {
         if(clients.isEmpty()) return
         val bytes = "data: ${f.json()}\n\n".toByteArray(Charsets.UTF_8)
@@ -207,9 +220,12 @@ class MotionServer(private val context: Context, private val token: String, priv
         // The receiver says what the current game actually needs: calibrated
         // player count, hand mode, and whether delegate benchmarking may
         // still switch models (pre-round only).
-        val players = s.parameters["players"]?.firstOrNull()?.toIntOrNull()?.coerceIn(1, 2) ?: 2
-        val hands = s.parameters["hands"]?.firstOrNull()?.takeIf { it in setOf("none", "palm", "pinch") } ?: "none"
-        configure(players, hands, s.parameters["bench"]?.firstOrNull() == "1")
+        // Missing parameters leave the current config alone, so a legacy
+        // receiver polling /pose cannot clobber the playing receiver.
+        val players = s.parameters["players"]?.firstOrNull()?.toIntOrNull()?.coerceIn(1, 2)
+        val hands = s.parameters["hands"]?.firstOrNull()?.takeIf { it in setOf("none", "palm", "pinch") }
+        val bench = s.parameters["bench"]?.firstOrNull()?.let { it == "1" }
+        if(players != null || hands != null || bench != null) configure(players, hands, bench)
     }
     override fun serve(s: IHTTPSession): Response {
         if(s.method != Method.GET) return newFixedLengthResponse(Response.Status.METHOD_NOT_ALLOWED,"text/plain","GET only")
@@ -268,6 +284,7 @@ class MainActivity : ComponentActivity() {
     private var prevGray: Gray? = null
     private var flowSeeds: List<FlowSeed> = emptyList()
     private var lastFlowFrame: Frame? = null
+    private var flowSeedMs = 0L
     private var flowMirrored = true
     private val seqLock = Any()
     private fun nextSeq(): Long = synchronized(seqLock) { ++seq }
@@ -346,12 +363,13 @@ class MainActivity : ComponentActivity() {
             .setBaseOptions(BaseOptions.builder().setModelAssetPath("pose_landmarker_lite.task")
                 .setDelegate(next).build())
             .setRunningMode(RunningMode.VIDEO).setNumPoses(players).build())
-        val hand = runCatching {
+        fun buildHand(handDelegate: Delegate) = runCatching {
             HandLandmarker.createFromOptions(this, HandLandmarker.HandLandmarkerOptions.builder()
                 .setBaseOptions(BaseOptions.builder().setModelAssetPath("hand_landmarker.task")
-                    .setDelegate(next).build())
+                    .setDelegate(handDelegate).build())
                 .setRunningMode(RunningMode.VIDEO).setNumHands(2*players).build())
         }.getOrNull()
+        val hand = buildHand(next) ?: if(next == Delegate.GPU) buildHand(Delegate.CPU) else null
         landmarker?.close(); hands?.close()
         landmarker=pose; hands=hand; delegate=next; capacity=players; lastHands=null
     }
@@ -382,7 +400,15 @@ class MainActivity : ComponentActivity() {
         sessionToken=token
         try {
             server=MotionServer(this,token,{frame}) { players, handMode, bench ->
-                configPlayers=players; configHands=handMode; configBench=bench
+                if(players != null) configPlayers=players
+                if(handMode != null) configHands=handMode
+                if(bench != null) {
+                    configBench=bench
+                    // Round over: flow must not publish the last round's pose.
+                    if(bench) flowWorker.execute {
+                        prevGray=null; flowSeeds=emptyList(); lastFlowFrame=null
+                    }
+                }
             }.also { it.start(NanoHTTPD.SOCKET_READ_TIMEOUT,false) }
             val ips=NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }.flatMap { it.inetAddresses.toList() }.filter { it is java.net.Inet4Address && it.isSiteLocalAddress }.map { it.hostAddress }
             address.text=if(ips.isEmpty()) "Connect to Wi-Fi then restart hub for TV play. Local play works without Wi-Fi." else ips.joinToString("\n") { "http://$it:8765/$token/" }
@@ -421,13 +447,17 @@ class MainActivity : ComponentActivity() {
                             // Capacity locks to the calibrated players during
                             // a round; restoring 2 lets a second player join
                             // between rounds. Rebuilds happen on this worker.
-                            if(capacity != configPlayers) buildModels(delegate, configPlayers)
+                            if(capacity != configPlayers) {
+                                try { buildModels(delegate, configPlayers) }
+                                catch(e: Exception) { configPlayers = capacity }
+                            }
                             val poseStarted = SystemClock.elapsedRealtime()
                             val result = try {
                                 landmarker?.detectForVideo(mp, start)
                             } catch(e: RuntimeException) {
                                 if(delegate != Delegate.GPU) throw e
-                                benchPhase="done"; buildModels(Delegate.CPU, capacity)
+                                benchPhase="done"
+                                try { buildModels(Delegate.CPU, capacity) } catch(e: Exception) { throw e }
                                 landmarker?.detectForVideo(mp, start)
                             } ?: return@setAnalyzer
                             val poseMs = SystemClock.elapsedRealtime() - poseStarted
@@ -489,6 +519,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 flowWorker.execute {
                                     prevGray = gray; flowSeeds = seeds; lastFlowFrame = f
+                                    flowSeedMs = SystemClock.elapsedRealtime()
                                 }
                             }
                             benchmark(end-start)
@@ -504,7 +535,8 @@ class MainActivity : ComponentActivity() {
                 flowAnalysis.setAnalyzer(flowWorker) { image ->
                     try {
                         val base = lastFlowFrame
-                        if(!configBench && base != null && flowSeeds.isNotEmpty()) {
+                        if(!configBench && base != null && flowSeeds.isNotEmpty() &&
+                            SystemClock.elapsedRealtime() - flowSeedMs < 500) {
                             val b=image.toBitmap()
                             val rotated=Bitmap.createBitmap(b,0,0,b.width,b.height,Matrix().apply { postRotate(image.imageInfo.rotationDegrees.toFloat()) },true)
                             val gray = grayOf(rotated)
@@ -670,7 +702,7 @@ class MainActivity : ComponentActivity() {
         worker.execute { hands?.close(); hands=null; landmarker?.close();landmarker=null }
     }
     override fun onStop(){if(active)stopHub() else if(fileReply==null) closeGame();super.onStop()}
-    override fun onDestroy(){closeGame();worker.shutdown();super.onDestroy()}
+    override fun onDestroy(){closeGame();worker.shutdown();flowWorker.shutdown();super.onDestroy()}
 }
 class PoseView(context: Context): View(context) {
     var players: List<List<Point>> = emptyList();var ratio=4f/3

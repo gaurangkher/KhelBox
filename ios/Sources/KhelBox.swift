@@ -82,9 +82,9 @@ struct FlowSeed {
 
 func lkTrack(prev: Gray, curr: Gray, seeds: inout [FlowSeed]) {
     var levels: [(Gray, Gray)] = [(prev, curr)]
-    while levels.count < 3 {
+    while levels.count < 4 {
         let (p, c) = levels[levels.count - 1]
-        if p.width < 64 || p.height < 48 { break }
+        if p.width < 32 || p.height < 24 { break }
         levels.append((p.downsample(), c.downsample()))
     }
     let radius = 4
@@ -119,7 +119,7 @@ func lkTrack(prev: Gray, curr: Gray, seeds: inout [FlowSeed]) {
                 if abs(stepX) < .01 && abs(stepY) < .01 { break }
             }
             gx = dx / scale; gy = dy / scale
-            if hypot(gx, gy) > Double(p.width) * .25 { ok = false }
+            if hypot(gx, gy) > Double(prev.width) * .25 { ok = false }
         }
         seeds[index].ok = ok
         if ok { seeds[index].x += gx; seeds[index].y += gy }
@@ -171,17 +171,28 @@ final class CameraTracker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private var prevGray: Gray?
     private var flowSeeds: [FlowSeed] = []
     private var lastFlowPose: Pose?
+    private var flowSeedTime: TimeInterval = 0
     private let seqLock = NSLock()
     private func nextSeq() -> Int {
         seqLock.lock(); defer { seqLock.unlock() }
         seq += 1
         return seq
     }
-    func configure(players: Int, hands: String, bench: Bool) {
+    func configure(players: Int?, hands: String?, bench: Bool?) {
         queue.async {
-            self.configPlayers = min(2, max(1, players))
-            self.configHands = ["none", "palm", "pinch"].contains(hands) ? hands : "none"
-            self.configBench = bench
+            if let players = players { self.configPlayers = min(2, max(1, players)) }
+            if let hands = hands, ["none", "palm", "pinch"].contains(hands) {
+                self.configHands = hands
+            }
+            if let bench = bench {
+                self.configBench = bench
+                // Round over: flow must not publish the last round's pose.
+                if bench {
+                    self.flowQueue.async {
+                        self.prevGray = nil; self.flowSeeds = []; self.lastFlowPose = nil
+                    }
+                }
+            }
         }
     }
     // GPU first, CPU fallback. For models this small GPU sync overhead can
@@ -334,6 +345,7 @@ final class CameraTracker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
 
     private func flowFrame(_ buffer: CVPixelBuffer) {
         guard !configBench, var pose = lastFlowPose, !flowSeeds.isEmpty,
+              ProcessInfo.processInfo.systemUptime - flowSeedTime < .5,
               let gray = grayOf(buffer) else { return }
         let previous = prevGray
         prevGray = gray
@@ -371,7 +383,7 @@ final class CameraTracker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         // Capacity locks to the calibrated players during a round; restoring
         // 2 lets a second player join between rounds.
         if poseModel != nil && capacity != configPlayers {
-            buildModels(delegate, configPlayers)
+            if !buildModels(delegate, configPlayers) { configPlayers = capacity }
         }
         var players: [[Joint]]
         var fingers: [[Joint]]?
@@ -443,6 +455,7 @@ final class CameraTracker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
                 self.prevGray = gray
                 self.flowSeeds = seeds
                 self.lastFlowPose = pose
+                self.flowSeedTime = ProcessInfo.processInfo.systemUptime
             }
         }
         benchmark((end - now) * 1000)
@@ -457,8 +470,9 @@ final class MotionHub {
     private var listener: NWListener?
     private var connections: [UUID: NWConnection] = [:]
     private var sse: Set<UUID> = []
+    private var heartbeat: DispatchSourceTimer?
     private let token = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
-    var onConfigure: ((Int, String, Bool) -> Void)?
+    var onConfigure: ((Int?, String?, Bool?) -> Void)?
     init(store: PoseStore, html: Data) { self.store = store; self.html = html }
     func start(status: @escaping (String?) -> Void) throws {
         let listener = try NWListener(using: .tcp, on: 8765)
@@ -484,12 +498,28 @@ final class MotionHub {
             self.read(c, id, Data())
         }
         listener.start(queue: q)
+        // Heartbeat so dead receivers surface as send errors and idle
+        // streams survive between rounds.
+        let timer = DispatchSource.makeTimerSource(queue: q)
+        timer.schedule(deadline: .now() + 15, repeating: 15)
+        timer.setEventHandler { [weak self] in
+            guard let self = self, !self.sse.isEmpty else { return }
+            let payload = Data(": hb\n\n".utf8)
+            for id in self.sse {
+                self.connections[id]?.send(content: payload, completion: .contentProcessed { [weak self] error in
+                    if error != nil { self?.q.async { self?.finish(id) } }
+                })
+            }
+        }
+        timer.resume()
+        heartbeat = timer
     }
     func stop() {
         q.async {
             self.listener?.cancel(); self.listener = nil
             for c in self.connections.values { c.cancel() }
             self.connections.removeAll(); self.sse.removeAll()
+            self.heartbeat?.cancel(); self.heartbeat = nil
         }
     }
     private func finish(_ id: UUID) {
@@ -513,7 +543,9 @@ final class MotionHub {
     private func applyConfig(_ target: [Substring]) {
         // The receiver says what the current game actually needs: player
         // count, hand mode, and whether benchmarking may still switch models.
-        var players = 2, hands = "none", bench = false
+        // Missing parameters leave the current config alone, so a legacy
+        // receiver polling /pose cannot clobber the playing receiver.
+        var players: Int?, hands: String?, bench: Bool?
         if target.count == 2 {
             for pair in target[1].split(separator: "&") {
                 let kv = pair.split(separator: "=", maxSplits: 1)
@@ -523,7 +555,9 @@ final class MotionHub {
                 if kv[0] == "bench" { bench = kv[1] == "1" }
             }
         }
-        onConfigure?(players, hands, bench)
+        if players != nil || hands != nil || bench != nil {
+            onConfigure?(players, hands, bench)
+        }
     }
     private func read(_ c: NWConnection, _ id: UUID, _ previous: Data) {
         c.receive(minimumIncompleteLength: 1, maximumLength: 4096) { [weak self] data, _, complete, error in
@@ -558,6 +592,7 @@ final class MotionHub {
                     }
                     c.send(content: response, completion: .contentProcessed { _ in })
                     return
+                }
             }
             let header = "HTTP/1.1 \(status)\r\nContent-Type: \(type)\r\nContent-Length: \(body.count)\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n"
             var response = Data(header.utf8); response.append(body)

@@ -41,3 +41,11 @@ test('downsample halves the frame', () => {
   assert.equal(half.height, 96);
   assert.equal(half.data[0], 200);
 });
+
+test('optical flow follows a fast swipe, not just slow drift', () => {
+  const [prev, curr] = scene(24, 10);
+  const [tracked] = lkTrack(prev, curr, [{x: 100, y: 90}]);
+  assert.equal(tracked.ok, true);
+  assert.ok(Math.abs(tracked.x - 124) < 1, tracked.x);
+  assert.ok(Math.abs(tracked.y - 100) < 1, tracked.y);
+});
