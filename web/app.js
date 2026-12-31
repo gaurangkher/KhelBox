@@ -755,6 +755,60 @@ function drawShape(shape, w, h, ctx = canvas.getContext('2d')) {
     ctx.restore();
     return;
   }
+  if (type === 'camera') {
+    const pw = shape.width * w, ph = shape.height * h;
+    const px = x * w - pw / 2, py = y * h - ph / 2;
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect ? ctx.roundRect(px, py, pw, ph, 18) : ctx.rect(px, py, pw, ph);
+    ctx.clip();
+    const video = $('preview');
+    if (stream && video.readyState >= 2 && video.videoWidth) {
+      // Mirrored cover-fit, like looking in a mirror.
+      const scale = Math.max(pw / video.videoWidth, ph / video.videoHeight);
+      const dw = video.videoWidth * scale, dh = video.videoHeight * scale;
+      ctx.translate(px + pw, py);
+      ctx.scale(-1, 1);
+      ctx.drawImage(video, (pw - dw) / 2, (ph - dh) / 2, dw, dh);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+    } else {
+      ctx.fillStyle = '#0d2036';
+      ctx.fillRect(px, py, pw, ph);
+      const joints = shape.joints || [];
+      ctx.strokeStyle = '#7cc7ff';
+      ctx.lineWidth = Math.max(3, h * .008);
+      ctx.lineCap = 'round';
+      for (const [i, k] of [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]]) {
+        if (!joints[i] || !joints[k]) continue;
+        ctx.beginPath();
+        ctx.moveTo(px + joints[i][0] * pw, py + joints[i][1] * ph);
+        ctx.lineTo(px + joints[k][0] * pw, py + joints[k][1] * ph);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#bfe6ff';
+      for (const joint of joints) {
+        if (!joint) continue;
+        ctx.beginPath();
+        ctx.arc(px + joint[0] * pw, py + joint[1] * ph, Math.max(3, h * .007), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (!joints.some(Boolean)) {
+        ctx.fillStyle = '#9fc6e8';
+        ctx.font = '700 ' + h * .032 + 'px system-ui';
+        ctx.textAlign = 'center';
+        ctx.fillText('Step into view', px + pw / 2, py + ph / 2);
+      }
+    }
+    ctx.restore();
+    ctx.save();
+    ctx.strokeStyle = '#7cc7ff88';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect ? ctx.roundRect(px, py, pw, ph, 18) : ctx.rect(px, py, pw, ph);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
   if (type === 'label') {
     ctx.save();
     ctx.font = '900 ' + shape.height*h + 'px system-ui';
@@ -786,7 +840,123 @@ function drawShape(shape, w, h, ctx = canvas.getContext('2d')) {
   }
   ctx.shadowBlur = 0;
 }
+
+// Motion navigation: the tracked wrist drives a dwell cursor over every
+// control, so the whole arcade works without touching anything once the
+// camera is on. Mouse, touch and remote controls keep working as before.
+// Selects open a dwell-friendly picker instead of the native dropdown,
+// which a hand cursor cannot operate.
+const motionNav = (() => {
+  let x = -100, y = -100, target = null, since = 0, armed = true, pickerFor = null;
+  const cursor = () => $('motionCursor');
+  function visible(el) {
+    if (!el || el.disabled || el.hidden) return false;
+    const rect = el.getBoundingClientRect();
+    if (rect.width < 8 || rect.height < 8) return false;
+    const style = typeof getComputedStyle === 'function' ? getComputedStyle(el) : null;
+    return !style || (style.display !== 'none' && style.visibility !== 'hidden');
+  }
+  function targets() {
+    if (typeof document.querySelectorAll !== 'function') return [];
+    const picker = $('motionPicker');
+    const scope = picker && !picker.hidden ? picker : document;
+    return [...scope.querySelectorAll('button, select, input[type="range"], a[href]')]
+      .filter(visible);
+  }
+  function openPicker(select) {
+    pickerFor = select;
+    $('pickerTitle').textContent =
+      select.getAttribute?.('aria-label') || select.id || 'Choose';
+    const box = $('pickerOptions');
+    box.innerHTML = '';
+    for (const option of select.options) {
+      const button = document.createElement('button');
+      button.textContent = option.text;
+      if (option.value === select.value) button.className = 'current';
+      button.onclick = () => {
+        select.value = option.value;
+        closePicker();
+        select.dispatchEvent?.(new Event('change', {bubbles: true}));
+      };
+      box.appendChild(button);
+    }
+    $('motionPicker').hidden = false;
+  }
+  function closePicker() {
+    $('motionPicker').hidden = true;
+    pickerFor = null;
+    target = null;
+    armed = false;
+  }
+  function activate(el) {
+    if (el.tagName === 'SELECT') { openPicker(el); return }
+    if (el.type === 'range') {
+      const min = Number(el.min || 0), max = Number(el.max || 100);
+      const step = Math.max(1, Math.round((max - min) / 10));
+      let value = Number(el.value) + step;
+      if (value > max) value = min;
+      el.value = value;
+      el.dispatchEvent?.(new Event('input', {bubbles: true}));
+      return;
+    }
+    el.click?.();
+  }
+  function update(now) {
+    const el = cursor();
+    const wrist = frame?.points?.[16]?.confidence >= .55 ? frame.points[16]
+      : frame?.points?.[15]?.confidence >= .55 ? frame.points[15] : null;
+    const active = wrist && ['camera', 'hub'].includes(mode) &&
+      performance.now() - lastFrame < 1000;
+    if (!active) {
+      el.hidden = true;
+      target?.classList?.remove?.('motionTarget');
+      target = null;
+      return;
+    }
+    const width = window.innerWidth || document.documentElement.clientWidth || 800;
+    const height = window.innerHeight || document.documentElement.clientHeight || 600;
+    // Expand the reachable area so edge controls do not need a full stretch.
+    const goalX = clamp((wrist.x - .07) / .86, 0, 1) * width;
+    const goalY = clamp((wrist.y - .04) / .92, 0, 1) * height;
+    x = x < 0 ? goalX : x + (goalX - x) * .4;
+    y = y < 0 ? goalY : y + (goalY - y) * .4;
+    el.hidden = false;
+    el.style.left = x + 'px';
+    el.style.top = y + 'px';
+    const hit = targets()
+      .filter(t => {
+        const r = t.getBoundingClientRect();
+        return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+      })
+      .sort((a, b) => {
+        const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+        return ra.width * ra.height - rb.width * rb.height;
+      })[0] || null;
+    if (hit !== target) {
+      target?.classList?.remove?.('motionTarget');
+      target = hit;
+      since = now;
+      armed = true;
+      target?.classList?.add?.('motionTarget');
+    }
+    // Longer dwell mid-round so gameplay sweeps cannot trigger controls.
+    const dwell = round?.playing && !pickerFor ? 1400 : 900;
+    const progress = target && armed ? clamp((now - since) / dwell, 0, 1) : 0;
+    el.style.setProperty?.('--dwell', progress);
+    if (target && armed && progress >= 1) {
+      armed = false;
+      const chosen = target;
+      target.classList?.remove?.('motionTarget');
+      target = null;
+      activate(chosen);
+    }
+  }
+  return {update, closePicker};
+})();
+$('pickerClose').onclick = () => motionNav.closePicker();
+
 function render(now){
+ motionNav.update(now);
  if (!$('studio').hidden && document.body.classList.contains?.("editing")) { prev=now; requestAnimationFrame(render); return }
  const dt=document.hidden?0:(now-prev)/1000;prev=now;const rect=canvas.getBoundingClientRect(),dpr=Math.min(devicePixelRatio,2),w=Math.round(rect.width*dpr),h=Math.round(rect.height*dpr);if(w<1||h<1){requestAnimationFrame(render);return}if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
  $('play').disabled = mode !== 'demo' && !tracking();

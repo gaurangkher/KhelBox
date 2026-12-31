@@ -35,7 +35,7 @@ function view3D(aspect) {
       const light = Math.max(0, (-.46*nx - .71*ny - .53*nz)/norm);
       const gloss = Math.max(0, (-.26*nx - .42*ny - .87*nz)/norm) ** 28;
       const channel = (value, ambient) =>
-        Math.min(255, Math.round(value*(.56 + .57*light) + ambient*(1-light) + 105*gloss));
+        Math.min(255, Math.round(value*(.62 + .48*light) + ambient*(1-light) + 42*gloss));
       const color = channel(rgb>>16, 8)*65536 + channel((rgb>>8)&255, 3)*256 + channel(rgb&255, 23);
       const polygon = [color];
       let depth = 0;
@@ -168,59 +168,157 @@ function playerPose({points, fingers}, bounds) {
 const harvest3D = (() => {
   const tau = 2 * Math.PI;
   const fruits = [
-    {peel: 0x60cc52, stripe: 0x23895a, pulp: 0xfc4061, pith: 0xe6ffb7, juice: '#ff6b8a'},
-    {peel: 0xff8c17, stripe: 0xffad21, pulp: 0xffab1c, pith: 0xffefad, juice: '#ffbc28'},
-    {peel: 0xf32d56, stripe: 0xfc4250, pulp: 0xffdf90, pith: 0xffb453, juice: '#ff6481'}
+    {peel: 0x4da843, stripe: 0x1e6b3a, pulp: 0xf43f5e, pith: 0xe8f7c8, juice: '#ff6b8a'},
+    {peel: 0xf07d0a, stripe: 0xff9e1b, pulp: 0xffa51f, pith: 0xfff0c0, juice: '#ffbc28'},
+    {peel: 0xd92344, stripe: 0xf43f5e, pulp: 0xffd9d2, pith: 0xffb3a0, juice: '#ff6481'},
+    {peel: 0xc22430, stripe: 0xe8452c, pulp: 0xfff3d6, pith: 0xf7e3ac, juice: '#ffd9a0'},
+    {peel: 0xf2c618, stripe: 0xffd93b, pulp: 0xffe873, pith: 0xfff6c8, juice: '#ffe873'},
+    {peel: 0xff9e5e, stripe: 0xf96d6d, pulp: 0xffc46b, pith: 0xffe0b3, juice: '#ffb26b'}
   ];
+  const shade = (rgb, f) => {
+    const c = v => Math.max(0, Math.min(255, Math.round(v * f)));
+    return c(rgb >> 16) * 65536 + c((rgb >> 8) & 255) * 256 + c(rgb & 255);
+  };
+  const mix = (a, b, t) => {
+    const c = shift => Math.round(((a >> shift) & 255) * (1 - t) + ((b >> shift) & 255) * t);
+    return c(16) * 65536 + c(8) * 256 + c(0);
+  };
+  // Deterministic per-face variation so peel reads as texture, not flat fill.
+  const hash = (i, j, kind) => {
+    let n = (i * 374761393 + j * 668265263 + kind * 974634211) >>> 0;
+    n = (n ^ (n >> 13)) * 1274126177 >>> 0;
+    return ((n ^ (n >> 16)) >>> 0) / 4294967296;
+  };
 
-  // Revolve the rind around Y. Cut pieces start with concentric rings of exposed flesh.
+  // Revolve the rind around Y with a per-fruit profile. Cut pieces start
+  // with concentric rings of exposed flesh, segment walls and seeds.
   function fruitModel(kind, cut) {
     const palette = fruits[kind];
     const vertices = [], faces = [];
-    const sides = 16;
+    const sides = 22, steps = 11;
     function ring(y, width, paint) {
       const base = vertices.length;
       for (let i = 0; i < sides; i++) {
-        const angle = i*tau/sides;
-        vertices.push([Math.cos(angle)*width, y, Math.sin(angle)*width]);
+        const angle = i * tau / sides;
+        vertices.push([Math.cos(angle) * width, y, Math.sin(angle) * width]);
       }
       if (!base) return;
       for (let i = 0; i < sides; i++) {
-        const a = base + i, b = base + (i+1)%sides;
+        const a = base + i, b = base + (i + 1) % sides;
         const color = typeof paint === 'function' ? paint(i) : paint;
-        faces.push(width === 0 ? [color, a-sides, a, b-sides] : [color, a-sides, a, b, b-sides]);
+        faces.push(width === 0 ? [color, a - sides, a, b - sides]
+          : [color, a - sides, a, b, b - sides]);
       }
     }
+    function profile(t) {
+      // t: 0 at the top pole (y negative is up), 1 at the bottom.
+      const s = Math.sin(t * Math.PI), c = -Math.cos(t * Math.PI);
+      switch (kind) {
+        case 2: // strawberry: pointed bottom, broad shoulders
+          return [-.75 + t * 1.7, Math.pow(Math.sin(Math.PI * (.14 + .86 * t)), .8)];
+        case 4: // lemon: pointed ends
+          return [c * 1.12, Math.pow(s, 1.35)];
+        case 3: // apple: dimpled top, wider shoulders
+          return [c * .92 + .08 * Math.exp(-(t ** 2) / .004),
+            s * (1 + .07 * Math.sin(t * Math.PI * .9))];
+        case 5: // peach: soft sphere with a crease handled in paint
+          return [c * .96, s * .98];
+        case 0: // watermelon: elongated
+          return [c * 1.08, s * .94];
+        default: // orange: near sphere, slightly flattened
+          return [c * .94, s];
+      }
+    }
+    function peelPaint(j) {
+      return i => {
+        const angle = i / sides, grain = .96 + hash(i, j, kind) * .08;
+        switch (kind) {
+          case 0: { // wavy dark stripes over green
+            const stripe = Math.sin(angle * tau * 7 + Math.sin(j * .7) * .8) > .25;
+            return shade(stripe ? palette.stripe : palette.peel, grain);
+          }
+          case 1: // dimpled orange peel
+            return shade(hash(i, j, 9) < .1 ? 0xe06f08 : palette.peel, grain);
+          case 2: // strawberry shading toward the tip
+            return shade(mix(palette.peel, 0xff7a59, j / steps * .35), grain);
+          case 3: // apple blush
+            return shade(mix(palette.peel, palette.stripe,
+              .5 + .5 * Math.sin(angle * tau + 1.2)), grain);
+          case 4:
+            return shade(hash(i, j, 9) < .1 ? 0xe0ae0e : palette.peel, grain);
+          default: { // peach blush + crease
+            const crease = Math.abs(((angle + .5) % 1) - .5) > .47 ? .82 : 1;
+            return shade(mix(palette.peel, palette.stripe,
+              .5 + .5 * Math.cos(angle * tau)), grain * crease);
+          }
+        }
+      };
+    }
     if (cut) {
-      ring(-.025, 0);
-      ring(-.022, .19, palette.pith);
-      ring(-.016, .68, i => kind === 1 && i%2 ? 0xffcd49 : palette.pulp);
-      ring(-.01, .89, palette.pulp);
+      ring(-.03, 0);
+      ring(-.027, .16, palette.pith);
+      ring(-.02, .62, i => shade(palette.pulp, .94 + hash(i, 3, kind) * .12));
+      ring(-.012, .88, i => shade(palette.pulp, .97 + hash(i, 5, kind) * .08));
       ring(0, 1, palette.pith);
-      if (kind !== 1) {
-        for (let i = 0; i < 6; i++) {
-          const a = i*tau/6, x = Math.cos(a), z = Math.sin(a), n = vertices.length;
-          const r = kind === 0 ? .56 : .32;
-          vertices.push([x*(r-.1),-.03,z*(r-.1)], [x*r+z*.06,-.03,z*r-x*.06],
-            [x*(r+.085),-.03,z*(r+.085)], [x*r-z*.06,-.03,z*r+x*.06]);
-          faces.push([0x421f34,n,n+1,n+2,n+3]);
+      // Segment walls for citrus, seeds/pit for the rest.
+      if (kind === 1 || kind === 4) {
+        for (let k = 0; k < 8; k++) {
+          const a = k * tau / 8, n = vertices.length;
+          vertices.push([Math.cos(a) * .12, -.032, Math.sin(a) * .12],
+            [Math.cos(a + .045) * .12, -.032, Math.sin(a + .045) * .12],
+            [Math.cos(a + .045) * .9, -.032, Math.sin(a + .045) * .9],
+            [Math.cos(a) * .9, -.032, Math.sin(a) * .9]);
+          faces.push([palette.pith, n, n + 1, n + 2, n + 3], [palette.pith, n + 3, n + 2, n + 1, n]);
+        }
+      } else if (kind === 5) {
+        const n = vertices.length;
+        for (let i = 0; i < 10; i++) {
+          const a = i * tau / 10;
+          vertices.push([Math.cos(a) * .3, -.034, Math.sin(a) * .24]);
+        }
+        const pit = Array.from({length: 10}, (_, i) => n + i);
+        faces.push([0x8a4b2a, ...pit], [0x8a4b2a, ...pit.reverse()]);
+      } else {
+        const count = kind === 0 ? 9 : 6, r = kind === 0 ? .55 : .34;
+        for (let k = 0; k < count; k++) {
+          const a = k * tau / count + .3, x = Math.cos(a), z = Math.sin(a), n = vertices.length;
+          vertices.push([x * (r - .09), -.034, z * (r - .09)],
+            [x * r + z * .05, -.034, z * r - x * .05],
+            [x * (r + .08), -.034, z * (r + .08)],
+            [x * r - z * .05, -.034, z * r + x * .05]);
+          const seedColor = kind === 3 ? 0x5b3418 : 0x2b1a22;
+          faces.push([seedColor, n, n + 1, n + 2, n + 3], [seedColor, n + 3, n + 2, n + 1, n]);
         }
       }
     }
-    for (let j = cut ? 5 : 0; j <= 8; j++) {
-      const t = j*Math.PI/8;
-      const y = kind === 2 ? [-.73,-.88,-.79,-.49,-.06,.34,.65,.82,.75][j] : -Math.cos(t);
-      const width = j === 8 ? 0 : Math.sin(t)*(kind === 2 ? 1-.16*Math.sin(t-Math.PI/2) : 1);
-      ring(y, width, i => (kind === 0 ? i%2 : i%5 === 0) ? palette.stripe : palette.peel);
+    for (let j = cut ? steps / 2 : 0; j <= steps; j++) {
+      const [y, width] = profile(j / steps);
+      ring(j === steps ? y : y, j === steps ? 0 : width, peelPaint(j));
+    }
+    // Strawberry seeds sit on the surface; calyx and stems finish the top.
+    if (!cut && kind === 2) {
+      for (let j = 3; j < steps - 2; j += 2) {
+        const [y, width] = profile(j / steps);
+        for (let i = j % 4; i < sides; i += 4) {
+          const a = i * tau / sides, n = vertices.length, r = width * 1.012;
+          vertices.push([Math.cos(a) * r, y - .045, Math.sin(a) * r],
+            [Math.cos(a + .05) * r, y, Math.sin(a + .05) * r],
+            [Math.cos(a) * r, y + .045, Math.sin(a) * r],
+            [Math.cos(a - .05) * r, y, Math.sin(a - .05) * r]);
+          faces.push([0xffe9a8, n, n + 1, n + 2, n + 3], [0xffe9a8, n + 3, n + 2, n + 1, n]);
+        }
+      }
     }
     if (!cut && kind !== 0) {
-      const n = vertices.length;
-      vertices.push([-.05,-.73,0],[.05,-.73,0],[.16,-1.28,0],[.08,-1.29,0],
-        [.08,-1.06,0],[.38,-1.4,.03],[.89,-1.39,0],[.56,-1.07,0],[.43,-1.19,-.18]);
-      const leaf = [[0x67392a,0,1,2,3],[0x43b94a,4,5,6,8],[0x97e747,4,8,6,7]];
-      for (const [color,...indices] of leaf) {
-        const face = indices.map(i => i+n);
-        faces.push([color,...face], [color,...face.reverse()]);
+      const top = profile(0)[0], n = vertices.length;
+      vertices.push([-.045, top - .04, 0], [.045, top - .04, 0],
+        [.13, top - .52, 0], [.07, top - .53, 0],
+        [.07, top - .3, 0], [.28, top - .54, .03],
+        [.58, top - .5, 0], [.4, top - .26, 0], [.3, top - .36, -.12]);
+      const leaf = [[0x5b3a1e, 0, 1, 2, 3], [0x2f9e44, 4, 5, 6, 8], [0x69db7c, 4, 8, 6, 7]];
+      for (const [color, ...indices] of leaf) {
+        const face = indices.map(i => i + n);
+        faces.push([color, ...face], [color, ...face.reverse()]);
       }
     }
     return {vertices, faces};
@@ -413,7 +511,7 @@ const stage3D = (() => {
     return {vertices,faces};
   }
   const models=[harvest3D.whole,harvest3D.halves].map((fruit,half)=>[
-    ...fruit,...[0,1,2].map(kind=>solid(kind,half))
+    ...fruit.slice(0,3),...[0,1,2].map(kind=>solid(kind,half))
   ]);
   const mesh=(view,o,custom=[])=>o.kind>=6 ? view.mesh(custom[o.kind-6],o,true) : view.mesh(models[o.cut?1:0][o.kind],o);
   const gravity=p=>.75+p.gravity*.24;
@@ -2075,7 +2173,7 @@ function launch(state, random) {
     const lane = i/(count-1);
     const from = .09 + lane*.82 + (random()-.5)*.09;
     state.objects.push({
-      kind: (state.wave+i)%3, x: from, y: 1.17 + i*.08, z: .32 + random()*.22,
+      kind: (state.wave+i)%6, x: from, y: 1.17 + i*.08, z: .32 + random()*.22,
       vx: (.5-from)*.55 + (random()-.5)*.15, vy: -1.73 - random()*.2, vz: -.34,
       radius: .112, pitch: -.35, yaw: i, roll: lane-.5, spin: 1.3 + random()*1.7
     });
@@ -2499,7 +2597,7 @@ return {
   draw(s,{aspect:a}) {
     const out=[],p=s.stage,c=s.course,m=p.move,ink=p.rest?gold:mint;
     const text=(y,size,str,color)=>out.push(label(.5,y,Math.min(size,a*1.55/Math.max(1,str.length)),str,color));
-    const r=Math.min(.221,a*.29),dual=!!s.pose,center=dual ? .27 : .5;
+    const r=Math.min(.221,a*.29),dual=!s.guided,center=dual ? .27 : .5;
     text(.065,.036,(p.prep?'GET READY':p.rest?'RECOVER':'WORK')+'   /   ROUND '+(1+Math.floor(p.index/c.order.length))+' OF '+c.rounds,ink);
     text(.158,.074,p.rest?'Rest':moves[m]);
     const pulse=(1+Math.cos(s.time*4*Math.PI))/2;
@@ -2517,7 +2615,11 @@ return {
       }
     }
     if(dual) {
-      athlete(out,normalized(s.pose.joints),.73,.478-r*.74,r*1.48,a,blue);
+      // The user's side is a camera panel, always in the same place: the
+      // local feed where the receiver has one, a consistent skeleton where
+      // only landmarks cross the network. No model that flickers in and out.
+      out.push({type:'camera',x:.73,y:.478,width:.44,height:.56,
+        joints:s.pose ? s.pose.joints.map(j => j ? [j.image.x,j.image.y] : null) : []});
       for(const [x,name] of [[.27,'COACH'],[.73,'YOU']])out.push(label(x,.736,Math.min(.031,a*.06),name,blue));
     }
     // Complete a five-rep chain to light all five stars.

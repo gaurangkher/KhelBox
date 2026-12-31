@@ -41,7 +41,7 @@ export const stage3D = (() => {
     return {vertices,faces};
   }
   const models=[harvest3D.whole,harvest3D.halves].map((fruit,half)=>[
-    ...fruit,...[0,1,2].map(kind=>solid(kind,half))
+    ...fruit.slice(0,3),...[0,1,2].map(kind=>solid(kind,half))
   ]);
   const mesh=(view,o,custom=[])=>o.kind>=6 ? view.mesh(custom[o.kind-6],o,true) : view.mesh(models[o.cut?1:0][o.kind],o);
   const gravity=p=>.75+p.gravity*.24;

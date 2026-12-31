@@ -9,7 +9,7 @@ function launch(state, random) {
     const lane = i/(count-1);
     const from = .09 + lane*.82 + (random()-.5)*.09;
     state.objects.push({
-      kind: (state.wave+i)%3, x: from, y: 1.17 + i*.08, z: .32 + random()*.22,
+      kind: (state.wave+i)%6, x: from, y: 1.17 + i*.08, z: .32 + random()*.22,
       vx: (.5-from)*.55 + (random()-.5)*.15, vy: -1.73 - random()*.2, vz: -.34,
       radius: .112, pitch: -.35, yaw: i, roll: lane-.5, spin: 1.3 + random()*1.7
     });

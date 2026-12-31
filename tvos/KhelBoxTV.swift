@@ -43,6 +43,9 @@ struct ArcadeView: View {
         beat?.volume = Float(volume)/100
         if beat?.isPlaying == false { beat?.play() }
     }
+    @FocusState private var motionFocus: String?
+    @State private var motionCooldown = Date.distantPast
+    @State private var handUpSince: Date?
     @State private var addingGame = false
     @State private var gameCode = ""
     @State private var importError = false
@@ -92,9 +95,70 @@ struct ArcadeView: View {
         endpoint = u.url?.appendingPathComponent("pose")
         clearPlayers();frame=nil;status="Connecting…"
     }
+    // Motion navigation alongside the remote: point the right hand left or
+    // right to move focus, hold it raised to press the focused button.
+    private func motionNavigate(_ now: Date) {
+        guard fresh, let points = frame?.points, points.count > 16 else { return }
+        let wrist = points[16].confidence >= 0.55 ? points[16]
+            : points[15].confidence >= 0.55 ? points[15] : nil
+        guard let wrist else { handUpSince = nil; return }
+        let game = arcade.games[selection]
+        let items: [String] = playing ? ["end"]
+            : ["next", "add"] + (game.courses?.isEmpty == false ? ["course"] : [])
+                + ["calibrate", "play", "disconnect"]
+        if motionFocus == nil || !items.contains(motionFocus!) {
+            motionFocus = items.first
+        }
+        if now.timeIntervalSince(motionCooldown) > 0.8, wrist.y > 0.3 {
+            let index = items.firstIndex(of: motionFocus!) ?? 0
+            if wrist.x < 0.28 {
+                motionFocus = items[max(0, index - 1)]
+                motionCooldown = now
+            } else if wrist.x > 0.72 {
+                motionFocus = items[min(items.count - 1, index + 1)]
+                motionCooldown = now
+            }
+        }
+        if wrist.y < 0.22 {
+            if handUpSince == nil { handUpSince = now }
+            if let since = handUpSince, now.timeIntervalSince(since) > 0.9 {
+                handUpSince = nil
+                motionCooldown = now
+                activateMotionFocus(game)
+            }
+        } else {
+            handUpSince = nil
+        }
+    }
+    private func activateMotionFocus(_ game: Game) {
+        switch motionFocus {
+        case "next":
+            arcade.reset()
+            selection = (selection + 1) % arcade.games.count
+        case "add":
+            gameCode = ""; importError = false; addingGame = true
+        case "course":
+            if let plans = game.courses, !plans.isEmpty { course = (course + 1) % plans.count }
+        case "calibrate" where fresh:
+            clearPlayers(); calibrating = true
+            status = "Stretch both arms horizontally and hold."
+        case "play" where tracking:
+            calibrating = false; lastTick = Date()
+            arcade.start(game, players: lanes.count, course: course)
+            syncMusic(); say(arcade.round?.voice)
+        case "disconnect":
+            clearPlayers(); endpoint = nil; frame = nil
+            status = "Enter the phone address."
+        case "end":
+            coach.stopSpeaking(at: .immediate); arcade.reset()
+        default:
+            break
+        }
+    }
     private func tick(_ now: Date) {
         let dt = now.timeIntervalSince(lastTick)
         lastTick = now
+        motionNavigate(now)
         guard playing else { return }
         guard tracking else {
             if coach.isSpeaking { coach.stopSpeaking(at: .immediate) }
@@ -169,13 +233,13 @@ struct ArcadeView: View {
                                 Button("Next game · " + arcade.games[(selection + 1) % arcade.games.count].title) {
                                     arcade.reset()
                                     selection = (selection + 1) % arcade.games.count
-                                }
+                                }.focused($motionFocus, equals: "next")
                             }
                             Button("Add game") {
                                 gameCode = ""
                                 importError = false
                                 addingGame = true
-                            }
+                            }.focused($motionFocus, equals: "add")
                             if arcade.isProject(game.id) {
                                 Button("Remove game") { removingGame = true }
                             }
@@ -184,7 +248,7 @@ struct ArcadeView: View {
                             let plan = plans[course % plans.count]
                             Button("Course · "+plan.name+" · "+String(plan.rounds)+" rounds · "+String(plan.work)+"s on / "+String(plan.rest)+"s off") {
                                 course = (course + 1) % plans.count
-                            }
+                            }.focused($motionFocus, equals: "course")
                         }
                         Text(status).font(.callout)
                         if endpoint == nil || !fresh {
@@ -196,20 +260,20 @@ struct ArcadeView: View {
                                 clearPlayers()
                                 calibrating = true
                                 status = "Stretch both arms horizontally and hold."
-                            }.disabled(!fresh)
+                            }.disabled(!fresh).focused($motionFocus, equals: "calibrate")
                             Button(duo ? "Play together" : "Play") {
                                 calibrating = false
                                 lastTick = Date()
                                 arcade.start(game, players: lanes.count, course: course)
                                 syncMusic()
                                 say(arcade.round?.voice)
-                            }.disabled(!tracking)
+                            }.disabled(!tracking).focused($motionFocus, equals: "play")
                             Button("Disconnect") {
                                 clearPlayers()
                                 endpoint = nil
                                 frame = nil
                                 status = "Enter the phone address."
-                            }
+                            }.focused($motionFocus, equals: "disconnect")
                         }
                     }.padding(30)
                 }
@@ -227,7 +291,7 @@ struct ArcadeView: View {
                         syncMusic()
                     }
                 }
-                if playing { Button("End round"){coach.stopSpeaking(at: .immediate); arcade.reset()} }
+                if playing { Button("End round"){coach.stopSpeaking(at: .immediate); arcade.reset()}.focused($motionFocus, equals: "end") }
             }.font(.callout)
         }.padding(55)
         .onChange(of:playingMusic) { _ in syncMusic() }
@@ -322,6 +386,39 @@ private struct GameCanvas: View {
                         let ink = GraphicsContext.Shading.color(Color(rgb: Int(face[0])))
                         layer.fill(path, with: ink)
                         layer.stroke(path, with: ink, style: StrokeStyle(lineWidth: 0.85, lineJoin: .round))
+                    }
+                    continue
+                }
+                if shape.type == .camera {
+                    // Landmarks only cross the network, so the panel shows a
+                    // consistent skeleton in place of the camera feed.
+                    let pw = (shape.width ?? 0.44) * size.width
+                    let ph = (shape.height ?? 0.56) * h
+                    let rect = CGRect(x: shape.x * size.width - pw / 2,
+                                      y: shape.y * h - ph / 2, width: pw, height: ph)
+                    layer.fill(Path(roundedRect: rect, cornerRadius: 18),
+                               with: .color(Color(red: 0.05, green: 0.13, blue: 0.21)))
+                    layer.stroke(Path(roundedRect: rect, cornerRadius: 18),
+                                 with: .color(Color(red: 0.49, green: 0.78, blue: 1).opacity(0.55)),
+                                 lineWidth: 2)
+                    let joints = shape.joints ?? []
+                    func jointPoint(_ i: Int) -> CGPoint? {
+                        guard joints.indices.contains(i), let j = joints[i], j.count == 2
+                        else { return nil }
+                        return CGPoint(x: rect.minX + j[0] * pw, y: rect.minY + j[1] * ph)
+                    }
+                    for (i, k) in [(11,12),(11,13),(13,15),(12,14),(14,16),(11,23),(12,24),(23,24),(23,25),(25,27),(24,26),(26,28)] {
+                        guard let a = jointPoint(i), let b = jointPoint(k) else { continue }
+                        var line = Path(); line.move(to: a); line.addLine(to: b)
+                        layer.stroke(line, with: .color(Color(red: 0.49, green: 0.78, blue: 1)),
+                                     style: StrokeStyle(lineWidth: max(3, h * 0.008), lineCap: .round))
+                    }
+                    for i in joints.indices {
+                        guard let point = jointPoint(i) else { continue }
+                        let r = max(3, h * 0.007)
+                        layer.fill(Path(ellipseIn: CGRect(x: point.x - r, y: point.y - r,
+                                                          width: 2 * r, height: 2 * r)),
+                                   with: .color(Color(red: 0.75, green: 0.9, blue: 1)))
                     }
                     continue
                 }

@@ -34,7 +34,7 @@ export function view3D(aspect) {
       const light = Math.max(0, (-.46*nx - .71*ny - .53*nz)/norm);
       const gloss = Math.max(0, (-.26*nx - .42*ny - .87*nz)/norm) ** 28;
       const channel = (value, ambient) =>
-        Math.min(255, Math.round(value*(.56 + .57*light) + ambient*(1-light) + 105*gloss));
+        Math.min(255, Math.round(value*(.62 + .48*light) + ambient*(1-light) + 42*gloss));
       const color = channel(rgb>>16, 8)*65536 + channel((rgb>>8)&255, 3)*256 + channel(rgb&255, 23);
       const polygon = [color];
       let depth = 0;

@@ -55,7 +55,7 @@ The camera estimates body-relative depth. It cannot measure your absolute positi
 
 ## Play Sky Harvest
 
-Run `npm run dev` and open [Sky Harvest](http://127.0.0.1:8080/#sky-harvest). Select **Start camera**, stretch both arms sideways, then choose **Calibrate arms** and **Play**. Sweep both hands through flying fruit. Mint and gold trails show the path of each hand. Reach toward the camera as you sweep to widen a cut. Wrist tracking keeps working when the camera loses sight of your fingers. You can also choose **Touch / mouse** to swipe without a camera.
+Run `npm run dev` and open [Sky Harvest](http://127.0.0.1:8080/#sky-harvest). Select **Start camera**, stretch both arms sideways, then choose **Calibrate arms** and **Play**. Sweep both hands through flying watermelon, oranges, strawberries, apples, lemons and peaches. Mint and gold trails show the path of each hand. Reach toward the camera as you sweep to widen a cut. Wrist tracking keeps working when the camera loses sight of your fingers. You can also choose **Touch / mouse** to swipe without a camera.
 
 Quick back-and-forth sweeps count even when you return to your starting position between screen updates. The game steadies small movements separately for each palm and wrist. On supported browsers and desktop builds, a background worker runs the camera models. Solo rounds focus on one body and two hands. Reset the round and recalibrate to add a second player.
 
@@ -121,6 +121,10 @@ From the project root, run `python3 demo.py` and open http://127.0.0.1:8080/ on 
 - Easiest: Open the game URL in Chrome on a Mac/PC connected to the TV by HDMI. Alternatively use AirPlay screen mirroring from the Mac to Apple TV (may add latency). Many smart TVs support browsers; Apple TV itself has no general-purpose browser.
 - Native Apple TV prototype: On Mac with recent Xcode and tvOS SDK, install XcodeGen (`brew install xcodegen`), then `cd tvos && xcodegen generate && open KhelBoxTV.xcodeproj`. Select your signing team and a unique bundle ID if needed. Pair the Apple TV with Xcode via Devices and Simulators and run on it. Enter the complete phone session address (including the session key) in the Apple TV app using the remote or Apple TV keyboard. Allow local network access when prompted. Select **Next game** between rounds. The receiver runs the shared game code locally and draws it with SwiftUI. Manual pairing in this milestone. Requires Apple signing/provisioning and compatible tvOS.
 - Keep the phone app foregrounded and display on same local network. Stop hub when done.
+
+## Navigate by motion
+
+Once the camera or hub is tracking, your right wrist drives a cursor over the whole interface: hold it over any button for about a second to press it, and hold it over a dropdown (game, course, rounds) to open a dwell-friendly picker. Mid-round the dwell is longer so gameplay sweeps cannot trigger controls. Mouse, touch and the Apple TV remote keep working exactly as before; on Apple TV, point left or right to move focus and hold a hand raised to press.
 
 ## Play solo or with a second player
 

@@ -46,12 +46,13 @@ struct Game: Decodable, Identifiable {
 }
 
 struct GameShape: Decodable {
-    enum Kind: String, Decodable { case circle, ellipse, ring, mesh, label }
+    enum Kind: String, Decodable { case circle, ellipse, ring, mesh, label, camera }
     let type: Kind
     let x, y: Double
     let color, text: String?
     let faces: [[Double]]?
     let radius, progress, width, height, rotation, glow: Double?
+    let joints: [[Double]?]?
 }
 
 struct Hand: Decodable {

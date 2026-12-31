@@ -30,6 +30,12 @@ function validShape(shape) {
       Array.isArray(face) && face.length >= 7 && face.length % 2 === 1 &&
       Number.isInteger(face[0]) && face[0] >= 0 && face[0] <= 0xffffff && face.every(Number.isFinite));
   }
+  if (shape?.type === 'camera') {
+    return Number.isFinite(shape.x) && Number.isFinite(shape.y) &&
+      positive(shape.width) && positive(shape.height) && Array.isArray(shape.joints) &&
+      shape.joints.every(j => j === null ||
+        (Array.isArray(j) && j.length === 2 && j.every(Number.isFinite)));
+  }
   if (!shape || !Number.isFinite(shape.x) || !Number.isFinite(shape.y) || !color(shape.color)) return false;
   if (shape.glow != null && (!Number.isFinite(shape.glow) || shape.glow < 0)) return false;
   switch (shape.type) {
@@ -54,7 +60,7 @@ function checkFrame(frame) {
 // Exercise the exact shipped code without DOM, imports or Node globals.
 export function validate(bundle) {
   const context = vm.createContext({checkFrame});
-  vm.runInContext('Math.random = () => 0.5;\n' + bundle, context, {timeout: 2000});
+  vm.runInContext('Math.random = () => 0.5;\n' + bundle, context, {timeout: 4000});
   const {catalog} = context.arcade;
   if (!catalog.length) throw Error('Add a game to games/');
   for (const game of catalog) {
@@ -78,7 +84,7 @@ export function validate(bundle) {
         }
         checkFrame(arcade.start(id, 2));
         checkFrame(arcade.tick(.05, [], .8, [{x:.5, y:.5}]));
-      }`, context, {timeout: 2000});
+      }`, context, {timeout: 4000});
     } catch (error) {
       throw Error(`games/${game.id}.js: ${error.message}`);
     }

@@ -205,3 +205,13 @@ test('multiple noisy samples do not add up to a swipe, even during a slow render
   for (let i=0; i<8; i++) sample(16,{id:15,x:i%2 ? .006 : -.006,palmY:0});
   assert.equal(draw(.128).score,0);
 });
+
+test('six fruit kinds with distinct whole and cut models', async () => {
+  const {harvest3D} = await import('../web/harvest.js');
+  assert.equal(harvest3D.whole.length, 6);
+  assert.equal(harvest3D.halves.length, 6);
+  for (const model of [...harvest3D.whole, ...harvest3D.halves]) {
+    assert.ok(model.faces.length > 200, 'fine mesh, not low-poly');
+    assert.ok(model.vertices.length > 200);
+  }
+});

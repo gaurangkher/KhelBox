@@ -163,3 +163,15 @@ test('solo guidance uses no player number, gives specific feedback and celebrate
   assert.match(lines[0],/^Keep knees aligned/);
   assert.match(lines[1],/^5 reps/);
 });
+
+test('the user side is a fixed camera panel, with or without a pose', () => {
+  const {tick} = session(0);
+  const withPose = tick('stand');
+  const panel = withPose.shapes.find(s => s.type === 'camera');
+  assert.ok(panel, 'camera panel drawn');
+  assert.ok(panel.joints.some(Boolean), 'skeleton joints carried for landmark-only receivers');
+  const withoutPose = tick(null);
+  const stillThere = withoutPose.shapes.find(s => s.type === 'camera');
+  assert.ok(stillThere, 'panel stays put when tracking drops');
+  assert.equal(stillThere.x, panel.x);
+});
