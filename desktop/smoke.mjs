@@ -81,7 +81,7 @@ try {
   await page.waitForFunction(() => {
     if (round.score >= 10) return true;
     // Cross the current fruit center in one render interval, including on slow CI machines.
-    const fruit = round.shapes.find(s => s.type === 'mesh' && s.radius && s.y > .22 && s.y < .58);
+    const fruit = round.shapes.find(s => s.type === 'fruit' && s.radius && s.y > .22 && s.y < .58);
     if (!fruit) return false;
     const canvas = document.querySelector('#canvas');
     const rect = canvas.getBoundingClientRect();

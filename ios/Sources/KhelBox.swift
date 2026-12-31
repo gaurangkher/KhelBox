@@ -161,7 +161,7 @@ final class CameraTracker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     // Receiver-driven tracking config; defaults match calibration.
     private var configPlayers = 2, configHands = "none", configBench = true
     private var capacity = 2
-    private var delegate: Delegate = .gpu
+    private var delegate: Delegate = .GPU
     private var benchPhase = "gpu", benchSamples: [Double] = [], gpuMedian = 0.0
     private var lastHands: [[Joint]]?
     private var frameCount = 0
@@ -226,11 +226,11 @@ final class CameraTracker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             if median <= 28 { benchPhase = "done" }
             else {
                 benchPhase = "cpu"
-                if !buildModels(.cpu, capacity) { benchPhase = "done" }
+                if !buildModels(.CPU, capacity) { benchPhase = "done" }
             }
         } else {
             benchPhase = "done"
-            if median >= gpuMedian { buildModels(.gpu, capacity) }
+            if median >= gpuMedian { buildModels(.GPU, capacity) }
         }
     }
     var onFrame: ((Pose) -> Void)?
@@ -242,9 +242,9 @@ final class CameraTracker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             self.seq = 0; self.last = 0; self.fps = 0
             self.configPlayers = 2; self.configHands = "none"; self.configBench = true
             self.benchPhase = "gpu"; self.benchSamples = []; self.lastHands = nil; self.frameCount = 0
-            if !self.buildModels(.gpu, 2) {
+            if !self.buildModels(.GPU, 2) {
                 self.benchPhase = "done"
-                self.buildModels(.cpu, 2)
+                self.buildModels(.CPU, 2)
             }
             let session = AVCaptureSession()
             session.beginConfiguration()
@@ -398,9 +398,9 @@ final class CameraTracker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
                 } catch {
                     // A GPU delegate that fails at inference time falls back
                     // to CPU once, then tracking continues on this frame.
-                    guard delegate == .gpu else { throw error }
+                    guard delegate == .GPU else { throw error }
                     benchPhase = "done"
-                    guard buildModels(.cpu, capacity), let cpuModel = poseModel else { throw error }
+                    guard buildModels(.CPU, capacity), let cpuModel = poseModel else { throw error }
                     body = try cpuModel.detect(videoFrame: image, timestampInMilliseconds: time)
                 }
                 poseMs = Int((ProcessInfo.processInfo.systemUptime - now) * 1000)
@@ -441,7 +441,7 @@ final class CameraTracker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
                         points: players.first ?? [], secondPoints: players.count == 2 ? players[1] : nil,
                         handPoints: fingers,
                         imageAspect: Double(CVPixelBufferGetWidth(buffer)) / Double(CVPixelBufferGetHeight(buffer)),
-                        delegate: poseModel == nil ? nil : (delegate == .gpu ? "GPU" : "CPU"),
+                        delegate: poseModel == nil ? nil : (delegate == .GPU ? "GPU" : "CPU"),
                         poseMs: poseMs, handMs: handMs)
         store.set(pose); onFrame?(pose)
         if !configBench, let gray = grayOf(buffer) {
