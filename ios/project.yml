@@ -28,11 +28,11 @@ targets:
       - name: Typecheck for CI annotations
         script: |
           set +e
-          MOD=$(find "$BUILD_DIR/.." -name "MediaPipeTasksVision.swiftmodule" 2>/dev/null | head -n 1)
-          EXTRA=""
-          if [ -n "$MOD" ]; then EXTRA="-I $(dirname "$MOD") -F $(dirname "$(dirname "$MOD")")"; fi
-          echo "::error::typecheck module search: ${MOD:-none}"
-          xcrun swiftc -typecheck -sdk "$SDKROOT" -target arm64-apple-ios16.0-simulator $EXTRA "$SRCROOT/Sources/KhelBox.swift" > /tmp/khelbox-ios-typecheck.log 2>&1
+          PRODS=$(dirname "$BUILT_PRODUCTS_DIR")
+          SWIFTC="$TOOLCHAIN_DIR/usr/bin/swiftc"
+          [ -x "$SWIFTC" ] || SWIFTC=$(xcrun --find swiftc)
+          echo "::error::typecheck toolchain: $SWIFTC sdk: $SDKROOT prods: $PRODS"
+          "$SWIFTC" -typecheck -sdk "$SDKROOT" -target arm64-apple-ios16.0-simulator -F "$BUILT_PRODUCTS_DIR" -F "$PRODS/Release-iphonesimulator" "$SRCROOT/Sources/KhelBox.swift" > /tmp/khelbox-ios-typecheck.log 2>&1
           grep -E "error:" /tmp/khelbox-ios-typecheck.log | head -n 25 | while IFS= read -r line; do echo "::error::$line"; done
           exit 0
     settings:

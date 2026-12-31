@@ -250,7 +250,6 @@ struct ArcadeView: View {
             }
         }.padding(30)
     }
-    }
     private func receiver(_ game: Game) -> some View {
         VStack(alignment:.leading,spacing:18) {
             HStack {
