@@ -26,5 +26,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.khelbox.tv
         SWIFT_VERSION: "5.0"
+        SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+        SWIFT_COMPILATION_MODE: incremental
         INFOPLIST_FILE: Info.plist
         GENERATE_INFOPLIST_FILE: NO
