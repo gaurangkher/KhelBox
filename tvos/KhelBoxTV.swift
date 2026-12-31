@@ -197,6 +197,60 @@ struct ArcadeView: View {
         }
     }
 
+    @ViewBuilder private func menuOverlay(_ game: Game) -> some View {
+        VStack(spacing:16) {
+            Text(arcade.failed ? "Game unavailable" : arcade.round?.message ?? game.instructions)
+                .font(.title2.bold()).multilineTextAlignment(.center)
+            HStack {
+                if arcade.games.count > 1 {
+                    Button("Next game · " + arcade.games[(selection + 1) % arcade.games.count].title) {
+                        arcade.reset()
+                        selection = (selection + 1) % arcade.games.count
+                    }.focused($motionFocus, equals: "next")
+                }
+                Button("Add game") {
+                    gameCode = ""
+                    importError = false
+                    addingGame = true
+                }.focused($motionFocus, equals: "add")
+                if arcade.isProject(game.id) {
+                    Button("Remove game") { removingGame = true }
+                }
+            }
+            if let plans = game.courses, !plans.isEmpty {
+                let plan = plans[course % plans.count]
+                Button("Course · \(plan.name) · \(plan.rounds) rounds · \(plan.work)s on / \(plan.rest)s off") {
+                    course = (course + 1) % plans.count
+                }.focused($motionFocus, equals: "course")
+            }
+            Text(status).font(.callout)
+            if endpoint == nil || !fresh {
+                TextField("http://phone-ip:8765/session/",text:$address).frame(maxWidth:900)
+                Button("Connect",action:connect)
+            }
+            HStack {
+                Button("Calibrate") {
+                    clearPlayers()
+                    calibrating = true
+                    status = "Stretch both arms horizontally and hold."
+                }.disabled(!fresh).focused($motionFocus, equals: "calibrate")
+                Button(duo ? "Play together" : "Play") {
+                    calibrating = false
+                    lastTick = Date()
+                    arcade.start(game, players: lanes.count, course: course)
+                    syncMusic()
+                    say(arcade.round?.voice)
+                }.disabled(!tracking).focused($motionFocus, equals: "play")
+                Button("Disconnect") {
+                    clearPlayers()
+                    endpoint = nil
+                    frame = nil
+                    status = "Enter the phone address."
+                }.focused($motionFocus, equals: "disconnect")
+            }
+        }.padding(30)
+    }
+    }
     private func receiver(_ game: Game) -> some View {
         VStack(alignment:.leading,spacing:18) {
             HStack {
@@ -224,59 +278,7 @@ struct ArcadeView: View {
                     .onChange(of: g.size) { size in aspect = size.width / max(1, size.height) }
                     if playing && !tracking { Text("Tracking paused — step into view").font(.title2).frame(maxWidth:.infinity,maxHeight:.infinity) }
                 }
-                if !playing {
-                    VStack(spacing:16) {
-                        Text(arcade.failed ? "Game unavailable" : arcade.round?.message ?? game.instructions)
-                            .font(.title2.bold()).multilineTextAlignment(.center)
-                        HStack {
-                            if arcade.games.count > 1 {
-                                Button("Next game · " + arcade.games[(selection + 1) % arcade.games.count].title) {
-                                    arcade.reset()
-                                    selection = (selection + 1) % arcade.games.count
-                                }.focused($motionFocus, equals: "next")
-                            }
-                            Button("Add game") {
-                                gameCode = ""
-                                importError = false
-                                addingGame = true
-                            }.focused($motionFocus, equals: "add")
-                            if arcade.isProject(game.id) {
-                                Button("Remove game") { removingGame = true }
-                            }
-                        }
-                        if let plans = game.courses, !plans.isEmpty {
-                            let plan = plans[course % plans.count]
-                            Button("Course · "+plan.name+" · "+String(plan.rounds)+" rounds · "+String(plan.work)+"s on / "+String(plan.rest)+"s off") {
-                                course = (course + 1) % plans.count
-                            }.focused($motionFocus, equals: "course")
-                        }
-                        Text(status).font(.callout)
-                        if endpoint == nil || !fresh {
-                            TextField("http://phone-ip:8765/session/",text:$address).frame(maxWidth:900)
-                            Button("Connect",action:connect)
-                        }
-                        HStack {
-                            Button("Calibrate") {
-                                clearPlayers()
-                                calibrating = true
-                                status = "Stretch both arms horizontally and hold."
-                            }.disabled(!fresh).focused($motionFocus, equals: "calibrate")
-                            Button(duo ? "Play together" : "Play") {
-                                calibrating = false
-                                lastTick = Date()
-                                arcade.start(game, players: lanes.count, course: course)
-                                syncMusic()
-                                say(arcade.round?.voice)
-                            }.disabled(!tracking).focused($motionFocus, equals: "play")
-                            Button("Disconnect") {
-                                clearPlayers()
-                                endpoint = nil
-                                frame = nil
-                                status = "Enter the phone address."
-                            }.focused($motionFocus, equals: "disconnect")
-                        }
-                    }.padding(30)
-                }
+                if !playing { menuOverlay(game) }
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
             HStack {
                 Text(tracking ? String(format:"\(arcade.detail) • %.1f FPS • %lld ms%@%@",frame?.fps ?? 0,frame?.inferenceMs ?? 0,frame?.poseMs.map { " (\($0) pose + \(frame?.handMs ?? 0) hand)" } ?? "",frame?.delegate.map { " • " + $0 } ?? "") : "Waiting for player")
