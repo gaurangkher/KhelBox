@@ -228,7 +228,7 @@ function updatePlayers(sampleMs) {
   const status = detected === 2 ? '2 players' : detected ? '1 player' : 'Waiting for player';
   const poses = arcade.tracker.poses.filter(Boolean);
   const count = poses.reduce((sum, pose) => sum + pose.hands.length, 0);
-  const detail = frame.handPoints ? count + (count === 1 ? ' hand' : ' hands') : 'pose only';
+  const detail = frame.handPoints?.length ? count + (count === 1 ? ' hand' : ' hands') : 'pose only';
   $('connection').textContent = poses.some(p => p.depth) ? status + ' · 3D · ' + detail : status;
   if (changed) resetRound();
 }
@@ -461,7 +461,7 @@ async function loadDetector({base, poseURL, handURL}) {
           }
         }
       }
-      return {points,secondPoints,handPoints,delegate,poseMs,handMs};
+      return {points,secondPoints,handPoints:handPoints ?? [],delegate,poseMs,handMs};
     },
     flow(image) {
       const gray = toGray(image);
