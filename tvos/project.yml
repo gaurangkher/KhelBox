@@ -19,7 +19,8 @@ targets:
         script: |
           set +e
           xcrun swiftc -typecheck -sdk "$SDKROOT" -target arm64-apple-tvos16.0-simulator "$SRCROOT/KhelBoxTV.swift" "$SRCROOT/Arcade.swift" > /tmp/khelbox-typecheck.log 2>&1
-          grep -E "error:" /tmp/khelbox-typecheck.log | head -n 25 | while IFS= read -r line; do echo "::error::$line"; done
+          echo "::error::typecheck exit: $?"
+          tail -n 20 /tmp/khelbox-typecheck.log | while IFS= read -r line; do echo "::error::$line"; done
           exit 0
     settings:
       base:
