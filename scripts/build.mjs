@@ -30,6 +30,11 @@ function validShape(shape) {
       Array.isArray(face) && face.length >= 7 && face.length % 2 === 1 &&
       Number.isInteger(face[0]) && face[0] >= 0 && face[0] <= 0xffffff && face.every(Number.isFinite));
   }
+  if (shape?.type === 'fruit') {
+    return Number.isFinite(shape.x) && Number.isFinite(shape.y) && positive(shape.radius) &&
+      Number.isInteger(shape.kind) && shape.kind >= 0 && shape.kind < 6 &&
+      typeof shape.cut === 'boolean' && Number.isFinite(shape.rotation ?? 0);
+  }
   if (shape?.type === 'camera') {
     return Number.isFinite(shape.x) && Number.isFinite(shape.y) &&
       positive(shape.width) && positive(shape.height) && Array.isArray(shape.joints) &&

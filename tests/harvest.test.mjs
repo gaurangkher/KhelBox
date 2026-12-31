@@ -5,7 +5,7 @@ import {view3D, sweep} from '../web/geometry.js';
 import harvest from '../games/sky-harvest.js';
 
 const wide = 16/9;
-const fruit = frame => frame.shapes.filter(s => s.type === 'mesh' && s.radius);
+const fruit = frame => frame.shapes.filter(s => s.type === 'fruit' && s.radius);
 function setup(count = 1, aspect = wide) {
   const game = createArcade([{...harvest, id: 'sky-harvest'}], () => .5);
   let frame = game.start('sky-harvest', count);

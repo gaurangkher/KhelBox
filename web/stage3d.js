@@ -43,7 +43,10 @@ export const stage3D = (() => {
   const models=[harvest3D.whole,harvest3D.halves].map((fruit,half)=>[
     ...fruit.slice(0,3),...[0,1,2].map(kind=>solid(kind,half))
   ]);
-  const mesh=(view,o,custom=[])=>o.kind>=6 ? view.mesh(custom[o.kind-6],o,true) : view.mesh(models[o.cut?1:0][o.kind],o);
+  const mesh=(view,o,custom=[])=>{
+    if(o.kind<3){const t=view.project(o);return {type:'fruit',kind:o.kind,cut:!!o.cut,x:t.x,y:t.y,radius:t.radius,rotation:o.roll||0}}
+    return o.kind>=6 ? view.mesh(custom[o.kind-6],o,true) : view.mesh(models[o.cut?1:0][o.kind],o);
+  };
   const gravity=p=>.75+p.gravity*.24;
   const actionFor=(p,o)=>o.rule===6?p.action:o.rule;
   const height=o=>o.y/64;

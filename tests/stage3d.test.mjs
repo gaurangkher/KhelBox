@@ -14,7 +14,7 @@ const setup=(data,players=1)=>{
   a.start('studio-motion',players);
   return a;
 };
-const meshes=frame=>frame.shapes.filter(s=>s.type==='mesh' && s.radius>0);
+const meshes=frame=>frame.shapes.filter(s=>(s.type==='mesh' || s.type==='fruit') && s.radius>0);
 
 test('KB2 carries 3D rules to every runtime and rejects malformed scenes',()=>{
   for(const p of [orchard,crystal,beats]) {
@@ -40,7 +40,7 @@ test('all six solids split into two lit meshes, with separate multiplayer scores
     assert.equal(cut.score,0);
     assert.equal(cut.second.score,10);
     assert.equal(meshes(cut.second).length,2);
-    for(const m of meshes(cut.second)) assert.ok(m.faces.length>0 && m.faces.flat().every(Number.isFinite));
+    for(const m of meshes(cut.second)) assert.ok(m.type==='fruit' ? Number.isFinite(m.radius) : m.faces.length>0 && m.faces.flat().every(Number.isFinite));
     assert.equal(a.tick(.02,[],.9,[{x:.1,y:.5}]).second.score,10);
   }
 });
@@ -53,7 +53,7 @@ test('gravity controls the arc, depth changes projection, and spinning models st
   assert.notEqual(at({spin:5},1).yaw,at({spin:0},1).yaw);
   for(let move=0;move<5;move++) for(const depth of [0,10]) for(let i=0;i<50;i++){
     const o=at({move,depth,x:14,y:8},i*.13);
-    assert.ok(o.z> -1.4 && stage3D.mesh(view,o).faces.flat().every(Number.isFinite));
+    const shape=stage3D.mesh(view,o); assert.ok(o.z> -1.4 && (shape.type==='fruit' ? Number.isFinite(shape.radius) : shape.faces.flat().every(Number.isFinite)));
   }
 });
 

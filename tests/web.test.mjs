@@ -133,7 +133,7 @@ test('Sky Harvest scores a calibrated wrist sweep and ignores re-entry after tra
   h.el('calibrate').onclick();
   h.el('play').onclick();
   for (let t=200; t<=900; t+=100) h.render(t);
-  const target = vm.runInContext('round.shapes.find(s => s.type === "mesh" && s.radius)', h.context);
+  const target = vm.runInContext('round.shapes.find(s => s.type === "fruit" && s.radius)', h.context);
   const bounds = calibrate(points);
   points[16].confidence = 0;
   function move(x, time) {

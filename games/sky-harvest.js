@@ -1,6 +1,6 @@
 // A sunset orchard. Sweep through the harvest before it falls into the valley.
 import {harvest3D} from '../web/harvest.js';
-const {whole, halves, valley, splitFruit, slicePaths, drawEffects} = harvest3D;
+const {valley, splitFruit, slicePaths, drawEffects} = harvest3D;
 
 const gravity = 1.95;
 function launch(state, random) {
@@ -84,8 +84,9 @@ export default {
     const shapes = valley(state.time, view.aspect);
     const ordered = [...state.objects].sort((a,b) => b.z-a.z);
     for (const obj of ordered) {
-      const mesh = view.mesh((obj.cut ? halves : whole)[obj.kind], obj);
-      shapes.push(mesh);
+      const target = view.project(obj);
+      shapes.push({type:'fruit', kind:obj.kind, cut:!!obj.cut,
+        x:target.x, y:target.y, radius:target.radius, rotation:obj.roll});
     }
     drawEffects(state, view, shapes);
     return shapes;
