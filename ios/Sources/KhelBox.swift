@@ -116,10 +116,10 @@ func lkTrack(prev: Gray, curr: Gray, seeds: inout [FlowSeed]) {
                 let stepX = (-syy * sxt + sxy * syt) / det
                 let stepY = (sxy * sxt - sxx * syt) / det
                 dx += stepX; dy += stepY
-                if abs(stepX) < .01 && abs(stepY) < .01 { break }
+                if abs(stepX) < 0.01 && abs(stepY) < 0.01 { break }
             }
             gx = dx / scale; gy = dy / scale
-            if hypot(gx, gy) > Double(prev.width) * .25 { ok = false }
+            if hypot(gx, gy) > Double(prev.width) * 0.25 { ok = false }
         }
         seeds[index].ok = ok
         if ok { seeds[index].x += gx; seeds[index].y += gy }
@@ -345,7 +345,7 @@ final class CameraTracker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
 
     private func flowFrame(_ buffer: CVPixelBuffer) {
         guard !configBench, var pose = lastFlowPose, !flowSeeds.isEmpty,
-              ProcessInfo.processInfo.systemUptime - flowSeedTime < .5,
+              ProcessInfo.processInfo.systemUptime - flowSeedTime < 0.5,
               let gray = grayOf(buffer) else { return }
         let previous = prevGray
         prevGray = gray
@@ -446,7 +446,7 @@ final class CameraTracker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         store.set(pose); onFrame?(pose)
         if !configBench, let gray = grayOf(buffer) {
             let seeds = players.enumerated().flatMap { player, points in
-                [15, 16].filter { points.indices.contains($0) && points[$0].confidence >= .55 }
+                [15, 16].filter { points.indices.contains($0) && points[$0].confidence >= 0.55 }
                     .map { id in FlowSeed(player: player, id: id,
                                           x: (1 - points[id].x) * Double(gray.width),
                                           y: points[id].y * Double(gray.height)) }
