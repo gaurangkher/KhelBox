@@ -13,7 +13,7 @@ try {
     timeout: 30000
   });
   const page = await app.firstWindow();
-  page.on('pageerror', error => console.error(error.message));
+  page.on('pageerror', error => console.log('::error::pageerror: ' + error.message));
   page.on('console', message => {
     if (message.type() === 'error') console.error(message.text());
   });
@@ -200,6 +200,11 @@ try {
   await fresh.waitForFunction(()=>document.querySelector('#score').textContent==='10',null,{timeout:8000});
   await fresh.mouse.up();
   console.log('World passed OBJ import, navigation, scoring, fresh profile transfer and arcade reload.');
+} catch (error) {
+  for (const line of String(error.stack || error).split('\n').slice(0, 12)) {
+    console.log('::error::smoke: ' + line);
+  }
+  throw error;
 } finally {
   await app?.close();
   await rm(profile, { recursive: true, force: true });
