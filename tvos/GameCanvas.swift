@@ -1,3 +1,5 @@
+// GameCanvas lives in its own file so incremental compilation can isolate
+// the large Canvas drawing code from the rest of the tvOS app.
 import SwiftUI
 
 struct GameCanvas: View {
