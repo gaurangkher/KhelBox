@@ -30,6 +30,7 @@ targets:
             done
             xcrun swiftc -c -Onone -sdk "$SDKROOT" -target arm64-apple-tvos16.0-simulator -primary-file "$SRCROOT/$f" $others -o "/tmp/$f.o" > "/tmp/$f.log" 2>&1
             echo "::error::compile $f exit: $?"
+            if [ "$f" = "Arcade.swift" ]; then tail -n 3 "/tmp/$f.log" | while IFS= read -r line; do echo "::error::log: $line"; done; fi
           done
           exit 0
     settings:
