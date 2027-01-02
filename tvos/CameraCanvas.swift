@@ -3,7 +3,7 @@ import SwiftUI
 
 func drawCameraPanel(_ shape: GameShape, context: GraphicsContext, size: CGSize) {
     let h = size.height
-    var layer = context
+    let layer = context
     // Landmarks only cross the network, so the panel shows a
     // consistent skeleton in place of the camera feed.
     let pw = (shape.width ?? 0.44) * size.width
@@ -34,5 +34,4 @@ func drawCameraPanel(_ shape: GameShape, context: GraphicsContext, size: CGSize)
                                           width: 2 * r, height: 2 * r)),
                    with: .color(Color(red: 0.75, green: 0.9, blue: 1)))
     }
-    continue
 }
