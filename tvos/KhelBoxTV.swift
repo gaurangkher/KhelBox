@@ -356,7 +356,7 @@ struct ArcadeView: View {
     }
 }
 
-private extension Color {
+extension Color {
     init(hex: String) {
         self.init(rgb: Int(hex.dropFirst(), radix: 16) ?? 0)
     }
