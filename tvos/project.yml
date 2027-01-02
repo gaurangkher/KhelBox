@@ -23,11 +23,13 @@ targets:
           set +e
           xcrun swiftc -typecheck -sdk "$SDKROOT" -target arm64-apple-tvos16.0-simulator "$SRCROOT/KhelBoxTV.swift" "$SRCROOT/GameCanvas.swift" "$SRCROOT/FruitCanvas.swift" "$SRCROOT/CameraCanvas.swift" "$SRCROOT/Arcade.swift" > /tmp/khelbox-typecheck.log 2>&1
           echo "::error::typecheck exit: $?"
-          tail -n 20 /tmp/khelbox-typecheck.log | while IFS= read -r line; do echo "::error::$line"; done
           for f in KhelBoxTV.swift GameCanvas.swift FruitCanvas.swift CameraCanvas.swift Arcade.swift; do
-            xcrun swiftc -c -Onone -sdk "$SDKROOT" -target arm64-apple-tvos16.0-simulator -primary-file "$SRCROOT/$f" "$SRCROOT/KhelBoxTV.swift" "$SRCROOT/GameCanvas.swift" "$SRCROOT/FruitCanvas.swift" "$SRCROOT/CameraCanvas.swift" "$SRCROOT/Arcade.swift" -o "/tmp/$f.o" > "/tmp/$f.log" 2>&1
+            others=""
+            for g in KhelBoxTV.swift GameCanvas.swift FruitCanvas.swift CameraCanvas.swift Arcade.swift; do
+              if [ "$g" != "$f" ]; then others="$others $SRCROOT/$g"; fi
+            done
+            xcrun swiftc -c -Onone -sdk "$SDKROOT" -target arm64-apple-tvos16.0-simulator -primary-file "$SRCROOT/$f" $others -o "/tmp/$f.o" > "/tmp/$f.log" 2>&1
             echo "::error::compile $f exit: $?"
-            tail -n 5 "/tmp/$f.log" | while IFS= read -r line; do echo "::error::$f: $line"; done
           done
           exit 0
     settings:
