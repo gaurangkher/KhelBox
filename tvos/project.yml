@@ -10,6 +10,8 @@ targets:
     sources:
       - KhelBoxTV.swift
       - GameCanvas.swift
+      - FruitCanvas.swift
+      - CameraCanvas.swift
       - Arcade.swift
       - path: ../web/tempo.mp3
         buildPhase: resources
@@ -19,7 +21,7 @@ targets:
       - name: Typecheck for CI annotations
         script: |
           set +e
-          xcrun swiftc -typecheck -sdk "$SDKROOT" -target arm64-apple-tvos16.0-simulator "$SRCROOT/KhelBoxTV.swift" "$SRCROOT/GameCanvas.swift" "$SRCROOT/Arcade.swift" > /tmp/khelbox-typecheck.log 2>&1
+          xcrun swiftc -typecheck -sdk "$SDKROOT" -target arm64-apple-tvos16.0-simulator "$SRCROOT/KhelBoxTV.swift" "$SRCROOT/GameCanvas.swift" "$SRCROOT/FruitCanvas.swift" "$SRCROOT/CameraCanvas.swift" "$SRCROOT/Arcade.swift" > /tmp/khelbox-typecheck.log 2>&1
           echo "::error::typecheck exit: $?"
           tail -n 20 /tmp/khelbox-typecheck.log | while IFS= read -r line; do echo "::error::$line"; done
           exit 0
@@ -31,3 +33,7 @@ targets:
         SWIFT_COMPILATION_MODE: incremental
         INFOPLIST_FILE: Info.plist
         GENERATE_INFOPLIST_FILE: NO
+      configs:
+        Release:
+          SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+          SWIFT_COMPILATION_MODE: incremental
