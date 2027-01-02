@@ -16,6 +16,7 @@ android {
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/model"))
+    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/instructor"))
 }
 val downloadModels by tasks.registering {
     val models = mapOf(
@@ -44,7 +45,14 @@ val downloadModels by tasks.registering {
         }
     }
 }
-tasks.named("preBuild").configure { dependsOn(downloadModels) }
+// Package the shared instructor rig from web/ (single source of truth, no
+// binary copy in the repo) where the offline page and hub expect it:
+// assets/arcade/assets/instructor/instructor.glb in the APK.
+val copyInstructorModel by tasks.registering(Copy::class) {
+    from(layout.projectDirectory.file("../../web/assets/instructor/instructor.glb"))
+    into(layout.buildDirectory.dir("generated/instructor/arcade/assets/instructor"))
+}
+tasks.named("preBuild").configure { dependsOn(downloadModels, copyInstructorModel) }
 dependencies {
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.camera:camera-core:1.4.1")

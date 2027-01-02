@@ -441,3 +441,30 @@ test('Sun four rounds and gentle pace follow-along',()=>{
  for(let t=300;t<=16500;t+=250)h.render(t);
  assert.equal(h.el('sunPose').textContent,'Raised arms');
 });
+
+test('instructor model is an external asset, not embedded in the HTML',()=>{
+ const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+ const web=read('web/index.html');
+ assert.ok(web.length<3_000_000,'generated HTML stays pushable: '+web.length);
+ assert.ok(!web.includes('INSTRUCTOR_MODEL'));
+ assert.ok(web.includes("assets/instructor/instructor.glb"));
+ assert.ok(web.includes('khelbox-asset://instructor/instructor.glb'));
+ assert.equal(web,read('ios/Resources/index.html'));
+ const touch=read('android/app/src/main/assets/arcade/touch.html');
+ assert.ok(touch.includes('window.khelboxTouchOnly=true'));
+ assert.ok(touch.includes("assets/instructor/instructor.glb"));
+ // Packaging/serving wiring per platform.
+ assert.match(read('web/sw.js'),/khelbox-shell-wellness-v4/);
+ assert.match(read('web/sw.js'),/\.\/assets\/instructor\/instructor\.glb/);
+ assert.match(read('ios/project.yml'),/\.\.\/web\/assets\/instructor\/instructor\.glb/);
+ const swift=read('ios/Sources/KhelBox.swift');
+ assert.match(swift,/khelbox-asset/);
+ assert.match(swift,/assets\/instructor\/instructor\.glb/);
+ assert.match(swift,/model\/gltf-binary/);
+ const kotlin=read('android/app/src/main/java/com/khelbox/motion/MainActivity.kt');
+ assert.match(kotlin,/"assets\/instructor\/instructor\.glb"/);
+ assert.match(kotlin,/model\/gltf-binary/);
+ assert.match(kotlin,/shouldInterceptRequest/);
+ assert.match(read('android/app/build.gradle.kts'),/copyInstructorModel/);
+ assert.match(read('scripts/build.mjs'),/separate asset/);
+});

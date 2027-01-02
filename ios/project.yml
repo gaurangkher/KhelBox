@@ -22,6 +22,8 @@ targets:
       - path: Sources
       - path: Resources/index.html
         buildPhase: resources
+      - path: ../web/assets/instructor/instructor.glb
+        buildPhase: resources
       - path: Resources/Assets.xcassets
         buildPhase: resources
     preBuildScripts:

@@ -248,6 +248,11 @@ class MotionServer(private val context: Context, private val token: String, priv
                 client.offer("data: ${frame().json()}\n\n".toByteArray(Charsets.UTF_8))
                 newChunkedResponse(Response.Status.OK,"text/event-stream",client.input)
             }
+            "assets/instructor/instructor.glb" -> {
+                // Exact allowlisted asset only; no other asset paths.
+                val data = context.assets.open("arcade/assets/instructor/instructor.glb").readBytes()
+                newFixedLengthResponse(Response.Status.OK,"model/gltf-binary",data.inputStream(),data.size.toLong())
+            }
             "", "index.html", "style.css", "game.js", "engine.js" -> {
                 val name = if(path.isEmpty()) "index.html" else path
                 val data = context.assets.open(if(name == "index.html") "arcade/index.html" else "web/$name").readBytes()
@@ -685,6 +690,26 @@ class MainActivity : ComponentActivity() {
                     // Only the installed game or the loopback session is allowed to navigate.
                     return request.url.toString()!=url
                 }
+                override fun shouldInterceptRequest(view:WebView,request:WebResourceRequest):android.webkit.WebResourceResponse? {
+                    if(!offline) return null
+                    // Offline page: serve only the bundled instructor rig
+                    // from assets; every other network load is denied, so
+                    // the page stays fully offline.
+                    if(request.url.path == "/assets/instructor/instructor.glb") {
+                        return try {
+                            android.webkit.WebResourceResponse(
+                                "model/gltf-binary", null, 200, "OK",
+                                mapOf("Cache-Control" to "no-store", "X-Content-Type-Options" to "nosniff"),
+                                assets.open("arcade/assets/instructor/instructor.glb"))
+                        } catch(e: Exception) {
+                            android.webkit.WebResourceResponse("text/plain", "UTF-8", 404, "Not found", emptyMap(), "".byteInputStream())
+                        }
+                    }
+                    if(request.url.scheme == "http" || request.url.scheme == "https") {
+                        return android.webkit.WebResourceResponse("text/plain", "UTF-8", 403, "Offline", emptyMap(), "".byteInputStream())
+                    }
+                    return null
+                }
             }
         }
         browser.addJavascriptInterface(object {
@@ -702,7 +727,9 @@ class MainActivity : ComponentActivity() {
             // Share Studio storage with the loopback motion game without
             // starting the camera server or allowing offline network loads.
             val html = assets.open("arcade/touch.html").bufferedReader().use { it.readText() }
-            browser.settings.blockNetworkLoads = true
+            // Network loads are denied in shouldInterceptRequest above
+            // (which also serves the instructor rig from assets);
+            // blockNetworkLoads would pre-empt that intercept.
             browser.loadDataWithBaseURL("http://127.0.0.1:8765/", html, "text/html", "UTF-8", null)
         } else {
             browser.loadUrl(url)

@@ -1,5 +1,5 @@
-const CACHE = 'khelbox-shell-wellness-v3';
-const files = ['./index.html', './manifest.webmanifest', './icon.png'];
+const CACHE = 'khelbox-shell-wellness-v4';
+const files = ['./index.html', './manifest.webmanifest', './icon.png', './assets/instructor/instructor.glb'];
 const url = path => new URL(path, self.registration.scope).href;
 
 self.addEventListener('install', event => {

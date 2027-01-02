@@ -467,13 +467,14 @@ final class MotionHub {
     private let q = DispatchQueue(label: "khelbox.hub")
     private let store: PoseStore
     private let html: Data
+    private let instructorModel: Data
     private var listener: NWListener?
     private var connections: [UUID: NWConnection] = [:]
     private var sse: Set<UUID> = []
     private var heartbeat: DispatchSourceTimer?
     private let token = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
     var onConfigure: ((Int?, String?, Bool?) -> Void)?
-    init(store: PoseStore, html: Data) { self.store = store; self.html = html }
+    init(store: PoseStore, html: Data, instructorModel: Data) { self.store = store; self.html = html; self.instructorModel = instructorModel }
     func start(status: @escaping (String?) -> Void) throws {
         let listener = try NWListener(using: .tcp, on: 8765)
         self.listener = listener
@@ -575,6 +576,9 @@ final class MotionHub {
                 let path = target.first.map(String.init) ?? ""
                 if path == prefix || path == prefix + "index.html" {
                     status = "200 OK"; type = "text/html; charset=utf-8"; body = self.html
+                } else if path == prefix + "assets/instructor/instructor.glb" && !self.instructorModel.isEmpty {
+                    // Exact allowlisted asset only; no other bundle files.
+                    status = "200 OK"; type = "model/gltf-binary"; body = self.instructorModel
                 } else if path == prefix + "pose", let json = try? JSONEncoder().encode(self.store.get()) {
                     self.applyConfig(target)
                     status = "200 OK"; type = "application/json"; body = json
@@ -625,12 +629,31 @@ final class MotionHub {
         return true
     }
 }
+// Serves the bundled instructor rig to the local page. fetch() of a file
+// URL is blocked in WKWebView, so the guide requests this scheme instead;
+// only the one exact asset is ever returned.
+final class InstructorAssetHandler: NSObject, WKURLSchemeHandler {
+    func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
+        guard urlSchemeTask.request.url?.absoluteString == "khelbox-asset://instructor/instructor.glb",
+              let url = Bundle.main.url(forResource: "instructor", withExtension: "glb"),
+              let data = try? Data(contentsOf: url), !data.isEmpty else {
+            urlSchemeTask.didFailWithError(URLError(.fileDoesNotExist)); return
+        }
+        let response = URLResponse(url: urlSchemeTask.request.url!, mimeType: "model/gltf-binary",
+                                   expectedContentLength: data.count, textEncodingName: nil)
+        urlSchemeTask.didReceive(response); urlSchemeTask.didReceive(data); urlSchemeTask.didFinish()
+    }
+    func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {}
+}
+
 final class GameController: UIViewController, WKScriptMessageHandler, WKNavigationDelegate {
     private let store = PoseStore()
     private lazy var tracker = CameraTracker(store: store)
     private let coach = AVSpeechSynthesizer()
     private var web: WKWebView!
     private var html = Data()
+    private var instructorModel = Data()
+    private let instructorAssets = InstructorAssetHandler()
     private var hub: MotionHub?
     private var active = false
     private var generation = 0
@@ -638,6 +661,7 @@ final class GameController: UIViewController, WKScriptMessageHandler, WKNavigati
     override func viewDidLoad() {
         super.viewDidLoad()
         let config = WKWebViewConfiguration()
+        config.setURLSchemeHandler(instructorAssets, forURLScheme: "khelbox-asset")
         config.userContentController.add(self, name: "khelbox")
         web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = self
@@ -649,7 +673,10 @@ final class GameController: UIViewController, WKScriptMessageHandler, WKNavigati
         if let url = Bundle.main.url(forResource: "index", withExtension: "html"),
            let bytes = try? Data(contentsOf: url) {
             html = bytes
-            web.loadFileURL(url, allowingReadAccessTo: url)
+            if let model = Bundle.main.url(forResource: "instructor", withExtension: "glb") {
+                instructorModel = (try? Data(contentsOf: model)) ?? Data()
+            }
+            web.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
         }
         NotificationCenter.default.addObserver(self, selector:#selector(background), name:UIApplication.didEnterBackgroundNotification, object:nil)
         tracker.onFrame = { [weak self] pose in
@@ -695,7 +722,7 @@ final class GameController: UIViewController, WKScriptMessageHandler, WKNavigati
                 guard allowed else { self.fail("Enable camera access in iPhone Settings, then retry."); return }
                 UIApplication.shared.isIdleTimerDisabled = true
                 self.tracker.start()
-                let hub = MotionHub(store: self.store, html: self.html); self.hub = hub
+                let hub = MotionHub(store: self.store, html: self.html, instructorModel: self.instructorModel); self.hub = hub
                 hub.onConfigure = { [weak self] players, hands, bench in
                     self?.tracker.configure(players: players, hands: hands, bench: bench)
                 }

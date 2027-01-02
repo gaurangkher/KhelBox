@@ -123,10 +123,13 @@ export function build() {
   const posters = Object.fromEntries(Object.keys(bounds).map(pose => [
     pose, 'data:image/jpeg;base64,'+readFileSync(asset(pose+'.jpg')).toString('base64')
   ]));
+  // The instructor GLB ships as a separate asset (web file, iOS bundle
+  // resource, Android generated asset, hub route) so the generated HTML
+  // stays small; fail the build if the rig is missing.
+  if (readFileSync(asset('instructor.glb')).length < 1024) throw Error('web/assets/instructor/instructor.glb missing or truncated');
   const guide = read('web/yoga-guide.js')
     .replace('/*INSTRUCTOR_BOUNDS*/', () => JSON.stringify(bounds))
     .replace('/*INSTRUCTOR_POSTERS*/', () => JSON.stringify(posters))
-    .replace('/*INSTRUCTOR_MODEL*/', () => readFileSync(asset('instructor.glb')).toString('base64'))
     .replace('/*INSTRUCTOR_PLAYER*/', () =>
       '/* '+readFileSync(asset('THREE-LICENSE.txt'),'utf8')+' */\n'+readFileSync(asset('player.min.js'),'utf8'));
   // Wellness modules share one scope in the bundle: strip ES module

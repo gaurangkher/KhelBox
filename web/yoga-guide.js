@@ -5,14 +5,37 @@ const guideReducedMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)')
 const guideImages=new Map();
 let liveInstructor, instructorLoading, lastGuideCanvas;
 
-function loadInstructor(){
-  if(!instructorLoading){
-    instructorLoading=Promise.resolve().then(()=>{
-      /*INSTRUCTOR_PLAYER*/
-      const bytes=Uint8Array.from(atob('/*INSTRUCTOR_MODEL*/'),c=>c.charCodeAt(0));
-      return InstructorPlayer.createPlayer(bytes.buffer,instructorBounds);
-    }).then(player=>{liveInstructor=player}).catch(()=>{});
+// The instructor rig is a separate asset, not embedded in the HTML: web and
+// hub receivers fetch it relative to the page, the iPhone app serves it from
+// its bundle through a custom scheme (file-URL fetch is blocked there), and
+// the Android offline page intercepts the same relative path from assets.
+// Any failure keeps the poster fallback and retries after a pause.
+const instructorModelUrls=window.webkit?.messageHandlers?.khelbox
+  ?['khelbox-asset://instructor/instructor.glb']
+  :['assets/instructor/instructor.glb','instructor.glb'];
+let instructorRetryAt=0;
+async function fetchInstructorModel(){
+  if(typeof fetch!=='function')throw Error('fetch unavailable');
+  let lastError;
+  for(const url of instructorModelUrls){
+    try{
+      const response=await fetch(url);
+      if(!response.ok)throw Error('instructor model '+response.status);
+      const bytes=await response.arrayBuffer();
+      if(bytes.byteLength<1024)throw Error('instructor model too small');
+      return bytes;
+    }catch(error){lastError=error}
   }
+  throw lastError||Error('instructor model unavailable');
+}
+function loadInstructor(){
+  if(instructorLoading||performance.now()<instructorRetryAt)return;
+  instructorLoading=Promise.resolve().then(()=>{
+      /*INSTRUCTOR_PLAYER*/
+      return fetchInstructorModel();
+    }).then(bytes=>InstructorPlayer.createPlayer(bytes,instructorBounds))
+    .then(player=>{liveInstructor=player})
+    .catch(()=>{instructorLoading=null;instructorRetryAt=performance.now()+10000});
 }
 
 // Constrained devices and reduced-motion use stills rendered from the same
