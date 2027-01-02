@@ -13,6 +13,6 @@
 <key>LSRequiresIPhoneOS</key><true/>
 <key>UILaunchScreen</key><dict/>
 <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationLandscapeRight</string></array>
-<key>NSCameraUsageDescription</key><string>KhelBox uses the front camera to detect your body movements for motion games. Camera images are processed on this device.</string>
+<key>NSCameraUsageDescription</key><string>KhelBox uses the front camera to detect your body movements for motion games and guided wellness activities. Camera images are processed on this device.</string>
 <key>NSLocalNetworkUsageDescription</key><string>Share anonymous body coordinates with a TV or browser on your Wi-Fi for motion gameplay.</string>
 </dict></plist>

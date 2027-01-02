@@ -2,6 +2,7 @@ const $=id=>document.getElementById(id),canvas=$('canvas'),ctx=canvas.getContext
 const touchOnly=window.khelboxTouchOnly===true, native=!!window.webkit?.messageHandlers?.khelbox, receiver=/^\/[a-f0-9]{12,32}\/$/.test(location.pathname);
 if(native)document.body.classList.add('native');
 let mode='none',frame=null,lastFrame=0,lanes=[],calPending=false,round=null,prev=performance.now(),pointer=[],epoch=0,stream=null,cameraSession=null,best=0;
+let motionEnabled=receiver, source=null, navigationFrame=null, navigationTime=0;
 let game, flight, stroke = 0;
 let workoutPaused=false;
 // Decode only when an interval session starts. The same buffer loops offline
@@ -219,16 +220,19 @@ function show(title,body){
 function buttons(){ $('camera').hidden=mode!=='none'||receiver||touchOnly; $('demo').hidden=mode!=='none'; $('calibrate').hidden=!['camera','hub'].includes(mode);$('play').hidden=mode==='none';$('play').disabled=mode!=='demo'&&!tracking();$('stop').hidden=mode==='none'||(receiver&&mode==='hub'); }
 function accept(f,sampleMs=performance.now()) {
   if (f.version !== 1 || !Array.isArray(f.points)) return;
-  if (mode === 'hub' && f.seq != null && f.seq === frame?.seq) return;
+  if (source === 'hub' && f.seq != null && f.seq === navigationFrame?.seq) return;
+  navigationFrame=f;
+  navigationTime=performance.now();
+  if(mode!=='hub' && mode!=='camera')return;
   frame = f;
   lastFrame = performance.now();
   if (fresh()) updatePlayers(sampleMs);
   else arcade.clearInput();
   $('metrics').textContent = `${Number(f.fps||0).toFixed(1)} FPS · ${f.inferenceMs||0} ms inference`;
 }
-window.khelboxFrame=f=>{if(mode==='camera')accept(f)};
+window.khelboxFrame=f=>{if(source==='camera')accept(f)};
 window.khelboxStatus=s=>{$('metrics').textContent=s};
-window.khelboxFailure=s=>{if(mode==='camera'){stop();show('Camera unavailable',s)}};
+window.khelboxFailure=s=>{if(source==='camera')cameraFailed(s)};
 window.khelboxHub=url=>{if(mode!=='camera')return;$('hubAddress').value=url||'';$('hubPanel').hidden=!url};
 // A single control surface follows the active game. Camera play uses the
 // same movement axes, derived separately for each player's calibrated pose.
@@ -325,7 +329,18 @@ function begin() {
   $('overlay').hidden = true;
   prev = performance.now();
 }
-function stop(){epoch++;cameraSession?.close();cameraSession=null;stream?.getTracks().forEach(t=>t.stop());stream=null;$('preview').srcObject=null;if(native&&mode==='camera')send('stop');mode='none';frame=null;clearPlayers();pointer=[];round=null;$('cameraPanel').hidden=true;$('hubPanel').hidden=true;$('preview').hidden=false;$('connection').textContent='Choose a controller';$('calStatus').textContent='Calibration required';resetRound()}
+function releaseSource(){
+ epoch++;cameraSession?.close();cameraSession=null;
+ stream?.getTracks().forEach(t=>t.stop());stream=null;$('preview').srcObject=null;
+ if(native&&source==='camera')send('stop');
+ source=null;navigationFrame=null;
+}
+function cameraFailed(message){
+ motionEnabled=false;stop();updateMotionButton();
+ $('motionMessage').textContent=message;
+ show('Camera unavailable',message);
+}
+function stop(){if(!motionEnabled)releaseSource();mode='none';frame=null;clearPlayers();pointer=[];round=null;$('cameraPanel').hidden=true;$('hubPanel').hidden=true;$('preview').hidden=false;$('connection').textContent='Choose a controller';$('calStatus').textContent='Calibration required';resetRound()}
 // The same detectors run inside a worker or directly on older browsers.
 async function loadDetector({base, poseURL, handURL}) {
   const {FilesetResolver, PoseLandmarker, HandLandmarker} = await import(base+'/vision_bundle.mjs');
@@ -406,7 +421,7 @@ function runTracking(video) {
     else sample();
   }
   function ready() {
-    if (!round?.playing) show('Stretch both arms out','Stand alone or side by side, then select Calibrate arms.');
+    if (mode==='camera' && !round?.playing) show('Stretch both arms out','Stand alone or side by side, then select Calibrate arms.');
     schedule();
   }
   function finish(result) {
@@ -436,7 +451,7 @@ function runTracking(video) {
     } catch (error) {
       if (closed) return;
       if (worker) fallback(error);
-      else { stop(); show('Tracking stopped',String(error)) }
+      else cameraFailed(String(error))
     }
   }
   async function fallback(error) {
@@ -453,7 +468,7 @@ function runTracking(video) {
       detector = local;
       ready();
     } catch (error) {
-      if (!closed) { stop(); show('Camera unavailable',String(error)) }
+      if (!closed) cameraFailed(String(error))
     }
   }
   if (typeof Worker === 'function' && typeof OffscreenCanvas === 'function' && typeof createImageBitmap === 'function') {
@@ -486,19 +501,23 @@ function runTracking(video) {
     }
   };
 }
-async function startCamera(){
- stop();mode='camera';const id=epoch;$('cameraPanel').hidden=false;$('preview').hidden=native;buttons();show('Getting the camera ready','Allow camera access, then step back so your shoulders and wrists are visible.');
- if(native){send('start');show('Stretch both arms out','Stand alone or side by side, then select Calibrate arms.');return}
- if(!navigator.mediaDevices?.getUserMedia){stop();show('Camera needs HTTPS','Open KhelBox using HTTPS or localhost, or use touch / mouse.');return}
+async function startCamera(navigationOnly=false){
+ if(navigationOnly!==true){
+  stop();mode='camera';
+ }
+ if(source==='camera'){buttons();$('cameraPanel').hidden=mode!=='camera';return}
+ source='camera';const id=epoch;$('cameraPanel').hidden=mode!=='camera';$('preview').hidden=native;buttons();if(mode==='camera')show('Getting the camera ready','Allow camera access, then step back so your shoulders and wrists are visible.');
+ if(native){send('start');if(mode==='camera')show('Stretch both arms out','Stand alone or side by side, then select Calibrate arms.');return}
+ if(!navigator.mediaDevices?.getUserMedia){cameraFailed('Open KhelBox using HTTPS or localhost to use the camera.');return}
  try{
   const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{width:{ideal:640},height:{ideal:480},facingMode:'user'}});if(id!==epoch){s.getTracks().forEach(t=>t.stop());return}stream=s;$('preview').srcObject=s;await $('preview').play();if(id!==epoch)return;
   $('metrics').textContent='Loading motion model…';
   cameraSession = runTracking($('preview'));
- }catch(e){if(id===epoch){stop();show('Camera unavailable',e.name==='NotAllowedError'?'Allow camera access in browser settings, then retry.':String(e.message||e))}}
+ }catch(e){if(id===epoch){cameraFailed(e.name==='NotAllowedError'?'Allow camera access in browser settings, then retry.':String(e.message||e))}}
 }
 async function pollHub() {
   const id = epoch;
-  while (mode === 'hub' && id === epoch) {
+  while (source === 'hub' && id === epoch) {
     const start = performance.now(), controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(),900);
     try {
@@ -508,7 +527,7 @@ async function pollHub() {
       if (id === epoch) accept(data);
     } catch {
       if (id === epoch) {
-        frame = null;
+        frame = null;navigationFrame=null;
         arcade.clearInput();
         $('connection').textContent = 'Motion hub disconnected';
       }
@@ -517,7 +536,7 @@ async function pollHub() {
     await new Promise(resolve => setTimeout(resolve,delay));
   }
 }
-$('camera').onclick=startCamera;$('demo').onclick=()=>{stop();mode='demo';$('connection').textContent='Touch / mouse mode';buttons();begin()};$('play').onclick=begin;$('reset').onclick=()=>mode==='none'?stop():resetRound();$('stop').onclick=()=>{stop();if(receiver)connectReceiver()};$('calibrate').onclick=()=>{clearPlayers();
+$('camera').onclick=startCamera;$('demo').onclick=()=>{stop();mode='demo';$('connection').textContent='Touch / mouse mode';buttons();begin()};$('play').onclick=begin;$('reset').onclick=()=>mode==='none'?stop():resetRound();$('stop').onclick=()=>{if(source==='camera'){motionEnabled=false;updateMotionButton()}stop();if(receiver)connectReceiver()};$('calibrate').onclick=()=>{clearPlayers();
   calPending = true;
   resetRound();
   if (fresh()) updatePlayers()};
@@ -599,6 +618,14 @@ function drawShape(shape, w, h, ctx = canvas.getContext('2d')) {
   ctx.shadowBlur = 0;
 }
 function render(now){
+ motionNav.update(now);
+ if(currentCategory==='wellness' && currentWellnessActivity!=='tempo'){
+   prev=now;
+   if(yogaOpen)yogaRender(now);
+   if(sunOpen)sunRender(now);
+   requestAnimationFrame(render);
+   return;
+ }
  if (!$('studio').hidden && document.body.classList.contains?.("editing")) { prev=now; requestAnimationFrame(render); return }
  const dt=document.hidden?0:(now-prev)/1000;prev=now;const rect=canvas.getBoundingClientRect(),dpr=Math.min(devicePixelRatio,2),w=Math.round(rect.width*dpr),h=Math.round(rect.height*dpr);if(w<1||h<1){requestAnimationFrame(render);return}if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
  $('play').disabled = mode !== 'demo' && !tracking();
@@ -674,13 +701,13 @@ function render(now){
  }
  requestAnimationFrame(render)
 } requestAnimationFrame(render);
-function connectReceiver(){mode='hub';$('connection').textContent='Connecting to motion hub';show('Connect your motion hub','One or two players can stand side by side and calibrate.');buttons();pollHub()}
+function connectReceiver(navigationOnly=false){if(!navigationOnly)mode='hub';if(source==='hub'){buttons();return}source='hub';$('connection').textContent='Connecting to motion hub';show('Connect your motion hub','One or two players can stand side by side and calibrate.');buttons();pollHub()}
 const initialGame = arcade.catalog.find(entry => entry.id === location.hash?.slice(1));
 selectGame((initialGame || arcade.catalog[0]).id);
 if(receiver)connectReceiver();
 document.addEventListener('visibilitychange',()=>{
-  if(document.hidden&&mode==='camera')stop();
+  if(document.hidden&&source==='camera'){motionEnabled=false;stop();updateMotionButton()}
   else if(document.hidden&&game.courses&&round?.playing)pauseWorkout(true);
 });
-window.addEventListener?.('pagehide',()=>{speaker?.stop();soundtrack?.stop()});
+window.addEventListener?.('pagehide',()=>{motionEnabled=false;releaseSource();speaker?.stop();soundtrack?.stop()});
 if(!window.khelboxDev&&!native&&!receiver&&!touchOnly&&'serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});

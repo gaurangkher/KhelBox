@@ -13,14 +13,14 @@ test('Vision mapped 33-slot pose can calibrate same as Android',()=>{
  const b=calibrate(p);assert.ok(b);assert.equal(hands(p,b).length,2);
 });
 import vm from 'node:vm';
-function harness(native=false,touchOnly=false,pathname="/"){
+function harness(native=false,touchOnly=false,pathname="/",storage=new Map()){
  const nodes=new Map();const callbacks=[];const commands=[];
- function el(id){if(!nodes.has(id))nodes.set(id,{id,hidden:false,disabled:false,textContent:'',value:'',style:{},classList:{add(){}},options:[],add(option){this.options.push(option)},addEventListener(){},getBoundingClientRect(){return {left:0,top:0,width:800,height:450}},getContext(){const noop=()=>{};return new Proxy({createLinearGradient:()=>({addColorStop:noop})},{get:(t,k)=>t[k]||noop})}});return nodes.get(id)}
- const storage=new Map();
- const context=vm.createContext({Option:class {constructor(text,value){Object.assign(this,{text,value})}},document:{getElementById:el,body:el('body'),documentElement:{},addEventListener(){}},location:{pathname},navigator:{},window:native?{webkit:{messageHandlers:{khelbox:{postMessage:v=>commands.push(v)}}}}:{khelboxTouchOnly:touchOnly},performance:{now:()=>100},devicePixelRatio:1,requestAnimationFrame:f=>callbacks.push(f),cancelAnimationFrame(){},localStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)},console});
+ function el(id){if(!nodes.has(id))nodes.set(id,{id,hidden:['wellnessCategory','wellnessRecent','yogaGame','yogaActive','yogaDone','sunGame','sunActive','sunDone'].includes(id),disabled:false,textContent:'',value:'',style:{},classList:{add(){},remove(){},toggle(){}},setAttribute(k,v){this[k]=v},options:[],add(option){this.options.push(option)},addEventListener(){},getBoundingClientRect(){return {left:0,top:0,width:800,height:450}},getContext(){const noop=()=>{};return new Proxy({createLinearGradient:()=>({addColorStop:noop})},{get:(t,k)=>t[k]||noop})}});return nodes.get(id)}
+ let clock=100;
+ const context=vm.createContext({Option:class {constructor(text,value){Object.assign(this,{text,value})}},document:{getElementById:el,body:el('body'),documentElement:{},addEventListener(){}},location:{pathname},navigator:{},window:native?{webkit:{messageHandlers:{khelbox:{postMessage:v=>commands.push(v)}}}}:{khelboxTouchOnly:touchOnly},performance:{now:()=>clock},devicePixelRatio:1,requestAnimationFrame:f=>callbacks.push(f),cancelAnimationFrame(){},localStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},console});
  const html=readFileSync(new URL('../web/index.html',import.meta.url),'utf8');
  vm.runInContext(html.split('<script>')[1].split('</script>')[0],context);
- return {el,commands,storage,context,render:t=>callbacks.shift()(t)};
+ return {el,commands,storage,context,render:t=>{clock=t;for(const cb of callbacks.splice(0))cb(t)}};
 }
 test('web UI demo starts, renders, and resets',()=>{
  const h=harness();h.el('demo').onclick();assert.equal(h.el('overlay').hidden,true);h.render(110);
@@ -207,4 +207,123 @@ test('Sky Harvest processes only the latest pending image and restores two-playe
   assert.ok(terminated && stopped);
   assert.equal(onFrame,null);
   assert.equal(h.el('connection').textContent,'Choose a controller');
+});
+
+test('Yoga Coach selection, camera-free lesson, pause, skip and return to arcade',()=>{
+ const h=harness();h.el('categoryWellness').onclick();h.el('openYoga').onclick();assert.equal(h.el('arcadeGame').hidden,true);
+ h.el('yogaMorningSession').onclick();h.el('yogaPractice').onclick();
+ for(let t=200;t<=4400;t+=100)h.render(t);
+ assert.equal(h.el('yogaPose').textContent,'Mountain');assert.match(h.el('yogaProgress').textContent,/Morning mobility/);
+ h.el('yogaPause').onclick();h.render(4500);const before=h.el('yogaTime').textContent;h.render(5500);assert.equal(h.el('yogaTime').textContent,before);
+ h.el('yogaPause').onclick();
+ for(let i=0;i<7;i++)h.el('yogaSkip').onclick();
+ assert.equal(h.el('yogaDone').hidden,false);assert.match(h.el('yogaFormSummary').textContent,/no form assessment/);
+ h.el('categoryArcade').onclick();h.el('demo').onclick();assert.equal(h.el('overlay').hidden,true);
+});
+test('Yoga native motion bridge auto frames and freezes the hold on stale tracking',()=>{
+ const h=harness(true);h.el('categoryWellness').onclick();h.el('openYoga').onclick();h.el('yogaStart').onclick();assert.equal(h.commands.at(-1),'start');
+ const points=vm.runInContext("Array.from({length:33},(_,i)=>{const a=yogaReference('mountain')[i];return a?{x:a[0],y:a[1],confidence:1}:{x:0,y:0,confidence:0}})",h.context);
+ for(let t=200;t<=5100;t+=100){h.context.window.khelboxFrame({version:1,ageMs:0,imageAspect:1.12,points});h.render(t)}
+ assert.equal(h.el('yogaPhase').textContent,'Hold gently');
+ h.render(6100);assert.equal(h.el('yogaPhase').textContent,'Find your frame');
+ const before=h.el('yogaTime').textContent;h.render(8100);assert.equal(h.el('yogaTime').textContent,before);
+ h.el('yogaEnd').onclick();assert.equal(h.commands.at(-1),'stop');
+});
+test('Wellness is a separate category with a browsable activity library and explicit back navigation',()=>{
+ const h=harness();
+ assert.equal(h.el('arcadeGame').hidden,false);assert.equal(h.el('wellnessCategory').hidden,true);
+ h.el('categoryWellness').onclick();
+ assert.equal(h.el('categoryWellness')['aria-pressed'],'true');assert.equal(h.el('categoryArcade')['aria-pressed'],'false');
+ assert.equal(h.el('arcadeGame').hidden,true);assert.equal(h.el('arcadeFooter').hidden,true);
+ assert.equal(h.el('wellnessCategory').hidden,false);assert.equal(h.el('yogaGame').hidden,true);
+ assert.equal(h.el('wellnessYogaSessions').textContent,'3 guided sessions');
+ h.el('openYoga').onclick();assert.equal(h.el('wellnessCategory').hidden,true);assert.equal(h.el('yogaGame').hidden,false);
+ h.el('wellnessBack').onclick();assert.equal(h.el('wellnessCategory').hidden,false);assert.equal(h.el('yogaGame').hidden,true);
+ h.el('categoryArcade').onclick();assert.equal(h.el('arcadeGame').hidden,false);assert.equal(h.el('wellnessCategory').hidden,true);
+});
+test('Category transitions clean up native camera, session and game state',()=>{
+ const h=harness(true);
+ h.el('camera').onclick();assert.equal(h.commands.at(-1),'start');
+ h.el('categoryWellness').onclick();assert.equal(h.commands.at(-1),'stop');
+ h.el('openYoga').onclick();assert.equal(h.commands.at(-1),'stop'); // opening doesn't request camera
+ h.el('yogaStart').onclick();assert.equal(h.commands.at(-1),'start');
+ h.el('wellnessBack').onclick();assert.equal(h.commands.at(-1),'stop');h.render(500);
+ assert.equal(h.el('wellnessCategory').hidden,false);assert.equal(h.el('yogaActive').hidden,true);
+ h.el('openYoga').onclick();h.el('yogaStart').onclick();h.el('categoryArcade').onclick();
+ assert.equal(h.commands.at(-1),'stop');assert.equal(h.el('arcadeGame').hidden,false);
+});
+test('Wellness recent practice records completed activity only, persists minimal data, and can be cleared',()=>{
+ const storage=new Map(),h=harness(false,false,"/",storage),key='khelbox-wellness-last-practice-v1';
+ h.el('categoryWellness').onclick();h.el('openYoga').onclick();h.el('yogaPractice').onclick();
+ for(let i=0;i<4;i++)h.el('yogaSkip').onclick();
+ assert.equal(storage.has(key),false);
+ h.el('yogaAgain').onclick();h.el('yogaPractice').onclick();
+ for(let t=200;t<=24500;t+=100)h.render(t);
+ for(let i=0;i<3;i++)h.el('yogaSkip').onclick();
+ const entry=JSON.parse(storage.get(key));
+ assert.deepEqual(Object.keys(entry).sort(),['activity','at','completed','session','total']);
+ assert.equal(entry.completed,1);assert.equal(entry.total,4);
+ h.el('wellnessBack').onclick();assert.equal(h.el('wellnessRecent').hidden,false);
+ assert.equal(h.el('wellnessRecentName').textContent,'Yoga Coach · Daily reset');
+ const reloaded=harness(false,false,"/",storage);reloaded.el('categoryWellness').onclick();
+ assert.equal(reloaded.el('wellnessRecent').hidden,false);
+ reloaded.el('wellnessClearHistory').onclick();assert.equal(reloaded.el('wellnessRecent').hidden,true);assert.equal(storage.has(key),false);
+});
+test('Exiting unfinished practice does not create history',()=>{
+ const storage=new Map(),h=harness(false,false,"/",storage);h.el('categoryWellness').onclick();h.el('openYoga').onclick();
+ h.el('yogaPractice').onclick();h.render(200);h.el('categoryWellness').onclick();
+ assert.equal(storage.has('khelbox-wellness-last-practice-v1'),false);
+ assert.equal(h.el('wellnessCategory').hidden,false);assert.equal(h.el('yogaGame').hidden,true);
+});
+test('Sun flow is a separate wellness activity, follows timed guide and records only completed steps',()=>{
+ const storage=new Map(),h=harness(false,false,"/",storage);
+ h.el('categoryWellness').onclick();h.el('openSun').onclick();assert.equal(h.el('sunGame').hidden,false);assert.equal(h.el('yogaGame').hidden,true);
+ h.el('sunTwo').onclick();h.el('sunPractice').onclick();h.render(200);assert.equal(h.el('sunPose').textContent,'Prayer pose');assert.match(h.el('sunProgress').textContent,/1 of 23/);
+ h.el('sunPause').onclick();const before=h.el('sunTime').textContent;h.render(300);h.render(1200);assert.equal(h.el('sunTime').textContent,before);
+ h.el('sunPause').onclick();h.el('sunManual').onclick();h.render(1300);assert.equal(h.el('sunPose').textContent,'Raised arms');
+ for(let i=0;i<22;i++)h.el('sunSkip').onclick();
+ assert.equal(h.el('sunDone').hidden,false);assert.match(h.el('sunAssessmentSummary').textContent,/no camera assessment/);
+ const saved=JSON.parse(storage.get('khelbox-wellness-last-practice-v1'));assert.equal(saved.activity,'sun');assert.equal(saved.completed,1);assert.equal(saved.total,23);
+ h.el('sunBack').onclick();assert.match(h.el('wellnessRecentName').textContent,/Surya Namaskar/);
+ h.el('openYoga').onclick();assert.equal(h.el('sunGame').hidden,true);assert.equal(h.el('yogaGame').hidden,false);
+});
+test('Sun native bridge requires distinct frame sequence, advances after stable pose, and stops on exit',()=>{
+ const h=harness(true);h.el('categoryWellness').onclick();h.el('openSun').onclick();assert.equal(h.commands.includes('start'),false);h.el('sunStart').onclick();assert.equal(h.commands.at(-1),'start');
+ const points=vm.runInContext("Array.from({length:33},(_,i)=>{const a=sunReference('prayer')[i];return a?{x:a[0],y:a[1],confidence:1}:{x:0,y:0,confidence:0}})",h.context);
+ for(let t=200;t<=5200;t+=100){h.context.window.khelboxFrame({version:1,seq:1,ageMs:0,imageAspect:1.12,points});h.render(t)}
+ assert.equal(h.el('sunPose').textContent,'Prayer pose');
+ for(let t=5300;t<=6500;t+=100){h.context.window.khelboxFrame({version:1,seq:t,ageMs:0,imageAspect:1.12,points});h.render(t)}
+ assert.equal(h.el('sunPose').textContent,'Raised arms');
+ h.render(7200);assert.equal(h.el('sunPhase').textContent,'Find your frame');
+ h.el('sunBack').onclick();assert.equal(h.commands.at(-1),'stop');assert.equal(h.el('sunActive').hidden,true);
+ h.el('categoryArcade').onclick();h.el('demo').onclick();assert.equal(h.el('overlay').hidden,true);
+});
+
+test('wrist dwell survives category navigation and cancels on tracking loss',()=>{
+  const h=harness(true), {document,window}=h.context;
+  let hits=0,control=h.el('categoryWellness');
+  document.querySelector=()=>null;
+  h.el('motionCursor').parentElement=document.body;
+  document.elementFromPoint=()=>({closest:()=>control});
+  Object.assign(window,{innerWidth:800,innerHeight:450});
+  h.el('motionCursor').style.setProperty=()=>{};
+  control.click=()=>{hits++;control.onclick()};
+  h.el('motionToggle').onclick();
+  const points=Array(33).fill(null);
+  points[16]={x:.5,y:.5,confidence:1};
+  function point(t){window.khelboxFrame({version:1,points,ageMs:0});h.render(t)}
+  for(let t=120;t<=700;t+=20)point(t);
+  h.render(1400);
+  assert.equal(h.el('motionCursor').hidden,true);
+  for(let t=1420;t<=3600;t+=20)point(t);
+  assert.equal(hits,1);
+  assert.equal(h.el('wellnessCategory').hidden,false);
+  assert.deepEqual(h.commands,['start']);
+  points[16]={x:.7,y:.5,confidence:1};
+  control=h.el('openYoga');
+  control.click=()=>control.onclick();
+  for(let t=3620;t<=4800;t+=20)point(t);
+  assert.equal(h.el('yogaGame').hidden,false);
+  h.el('motionToggle').onclick();
+  assert.deepEqual(h.commands,['start','stop']);
 });

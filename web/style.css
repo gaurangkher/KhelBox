@@ -64,3 +64,17 @@ body.tempo:not(.editing){--lime:#71ffd0;--muted:#afc5da;background:radial-gradie
  .tempo header .brand{font-size:0;gap:0}
  .tempo header .mark{font-size:18px}
 }
+
+#motionCursor{position:fixed;z-index:60;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;pointer-events:none;background:conic-gradient(var(--lime) calc(var(--dwell,0)*1turn),#ffffff33 0);-webkit-mask:radial-gradient(circle,transparent 58%,#000 60%);mask:radial-gradient(circle,transparent 58%,#000 60%)}
+#motionCursor::after{content:"";position:absolute;inset:17px;border-radius:50%;background:#fff;box-shadow:0 0 8px #0009}
+#motionPicker{position:fixed;inset:0;z-index:55;display:grid;place-items:center;background:#0b211ecc;backdrop-filter:blur(5px)}
+.pickerPanel{width:min(440px,92vw);max-height:86vh;overflow:auto;background:#102b27;border:1px solid #aeebae33;border-radius:22px;padding:22px;text-align:center}
+#pickerOptions{display:grid;gap:8px;margin:16px 0}
+#pickerOptions button{background:#334f47;color:#e9f5e7;font-size:17px;padding:14px}
+#pickerOptions button.current{background:var(--lime);color:#173224}
+.motionTarget{outline:3px solid var(--lime)!important;outline-offset:2px}
+
+#motionTools {position:fixed;z-index:30;right:8px;bottom:6px;max-width:75vw;display:flex;align-items:center;gap:6px;pointer-events:none}
+#motionTools button {pointer-events:auto;min-height:32px;padding:5px 9px;font-size:12px}
+#motionMessage:not(:empty) {background:#102b27;color:white;padding:4px 8px;border-radius:6px;font-size:12px}
+body:has(#motionTools:not([hidden])) {padding-bottom:42px}

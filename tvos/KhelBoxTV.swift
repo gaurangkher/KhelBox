@@ -43,6 +43,11 @@ struct ArcadeView: View {
         beat?.volume = Float(volume)/100
         if beat?.isPlaying == false { beat?.play() }
     }
+    @FocusState private var motionFocus: String?
+    @State private var motionCooldown = Date.distantPast
+    @State private var handUpSince: Date?
+    @State private var motionLatched = false
+    @State private var motionArmed = false
     @State private var addingGame = false
     @State private var gameCode = ""
     @State private var importError = false
@@ -92,9 +97,85 @@ struct ArcadeView: View {
         endpoint = u.url?.appendingPathComponent("pose")
         clearPlayers();frame=nil;status="Connecting…"
     }
+    // Motion navigation alongside the remote: point the right hand left or
+    // right to move focus, hold it raised to press the focused button.
+    private func motionNavigate(_ now: Date) {
+        guard !addingGame, !removingGame, fresh, let points = frame?.points, points.count > 16 else { handUpSince = nil; motionArmed = false; return }
+        let wrist = points[16].confidence >= 0.55 ? points[16]
+            : points[15].confidence >= 0.55 ? points[15] : nil
+        guard let wrist else { handUpSince = nil; motionArmed = false; return }
+        let game = arcade.games[selection]
+        let audio = game.courses == nil ? [] : ["voice","volume"]
+        var menus = arcade.games.count > 1 ? ["next","add"] : ["add"]
+        if arcade.isProject(game.id) { menus.append("remove") }
+        if game.courses?.isEmpty == false { menus.append("course") }
+        menus.append("calibrate")
+        if tracking { menus.append("play") }
+        menus.append("disconnect")
+        let items = playing ? audio + ["end"] : menus + audio
+        if motionFocus == nil || !items.contains(motionFocus!) {
+            motionArmed = false
+            motionFocus = items.first
+        }
+        if now.timeIntervalSince(motionCooldown) > 0.8, wrist.y > 0.3 {
+            let index = items.firstIndex(of: motionFocus!) ?? 0
+            if wrist.x < 0.28 {
+                motionArmed = true
+                motionFocus = items[max(0, index - 1)]
+                motionCooldown = now
+            } else if wrist.x > 0.72 {
+                motionArmed = true
+                motionFocus = items[min(items.count - 1, index + 1)]
+                motionCooldown = now
+            }
+        }
+        if wrist.y < 0.22 {
+            guard motionArmed, !motionLatched else { return }
+            if handUpSince == nil { handUpSince = now }
+            if let since = handUpSince, now.timeIntervalSince(since) > 0.9 {
+                handUpSince = nil
+                motionCooldown = now
+                motionLatched = true
+                motionArmed = false
+                activateMotionFocus(game)
+            }
+        } else {
+            motionLatched = false
+            handUpSince = nil
+        }
+    }
+    private func activateMotionFocus(_ game: Game) {
+        switch motionFocus {
+        case "next":
+            arcade.reset()
+            selection = (selection + 1) % arcade.games.count
+        case "remove": removingGame = true
+        case "voice": voiceOn.toggle(); if !voiceOn { coach.stopSpeaking(at: .immediate) }
+        case "volume": volume = volume == 0 ? 35 : volume == 35 ? 65 : 0; syncMusic()
+        case "add":
+            gameCode = ""; importError = false; addingGame = true
+        case "course":
+            if let plans = game.courses, !plans.isEmpty { course = (course + 1) % plans.count }
+        case "calibrate" where fresh:
+            clearPlayers(); calibrating = true
+            status = "Stretch both arms horizontally and hold."
+        case "play" where tracking:
+            calibrating = false; lastTick = Date()
+            arcade.start(game, players: lanes.count, course: course)
+            syncMusic(); say(arcade.round?.voice)
+        case "disconnect":
+            clearPlayers(); endpoint = nil; frame = nil
+            status = "Enter the phone address."
+        case "end":
+            coach.stopSpeaking(at: .immediate); arcade.reset()
+        default:
+            break
+        }
+    }
     private func tick(_ now: Date) {
         let dt = now.timeIntervalSince(lastTick)
         lastTick = now
+        motionNavigate(now)
         guard playing else { return }
         guard tracking else {
             if coach.isSpeaking { coach.stopSpeaking(at: .immediate) }
@@ -169,22 +250,22 @@ struct ArcadeView: View {
                                 Button("Next game · " + arcade.games[(selection + 1) % arcade.games.count].title) {
                                     arcade.reset()
                                     selection = (selection + 1) % arcade.games.count
-                                }
+                                }.focused($motionFocus, equals: "next")
                             }
                             Button("Add game") {
                                 gameCode = ""
                                 importError = false
                                 addingGame = true
-                            }
+                            }.focused($motionFocus, equals: "add")
                             if arcade.isProject(game.id) {
-                                Button("Remove game") { removingGame = true }
+                                Button("Remove game") { removingGame = true }.focused($motionFocus, equals: "remove")
                             }
                         }
                         if let plans = game.courses, !plans.isEmpty {
                             let plan = plans[course % plans.count]
                             Button("Course · "+plan.name+" · "+String(plan.rounds)+" rounds · "+String(plan.work)+"s on / "+String(plan.rest)+"s off") {
                                 course = (course + 1) % plans.count
-                            }
+                            }.focused($motionFocus, equals: "course")
                         }
                         Text(status).font(.callout)
                         if endpoint == nil || !fresh {
@@ -196,20 +277,20 @@ struct ArcadeView: View {
                                 clearPlayers()
                                 calibrating = true
                                 status = "Stretch both arms horizontally and hold."
-                            }.disabled(!fresh)
+                            }.disabled(!fresh).focused($motionFocus, equals: "calibrate")
                             Button(duo ? "Play together" : "Play") {
                                 calibrating = false
                                 lastTick = Date()
                                 arcade.start(game, players: lanes.count, course: course)
                                 syncMusic()
                                 say(arcade.round?.voice)
-                            }.disabled(!tracking)
+                            }.disabled(!tracking).focused($motionFocus, equals: "play")
                             Button("Disconnect") {
                                 clearPlayers()
                                 endpoint = nil
                                 frame = nil
                                 status = "Enter the phone address."
-                            }
+                            }.focused($motionFocus, equals: "disconnect")
                         }
                     }.padding(30)
                 }
@@ -221,13 +302,13 @@ struct ArcadeView: View {
                     Button(voiceOn ? "Voice on" : "Voice off") {
                         voiceOn.toggle()
                         if !voiceOn { coach.stopSpeaking(at: .immediate) }
-                    }
+                    }.focused($motionFocus, equals: "voice")
                     Button(volume == 0 ? "Music off" : "Music \(volume)%") {
                         volume = volume == 0 ? 35 : volume == 35 ? 65 : 0
                         syncMusic()
-                    }
+                    }.focused($motionFocus, equals: "volume")
                 }
-                if playing { Button("End round"){coach.stopSpeaking(at: .immediate); arcade.reset()} }
+                if playing { Button("End round"){coach.stopSpeaking(at: .immediate); arcade.reset()}.focused($motionFocus, equals: "end") }
             }.font(.callout)
         }.padding(55)
         .onChange(of:playingMusic) { _ in syncMusic() }

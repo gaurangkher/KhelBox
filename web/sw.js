@@ -1,4 +1,4 @@
-const CACHE = 'khelbox-shell-arcade-v1';
+const CACHE = 'khelbox-shell-wellness-v2';
 const files = ['./index.html', './manifest.webmanifest', './icon.png'];
 const url = path => new URL(path, self.registration.scope).href;
 

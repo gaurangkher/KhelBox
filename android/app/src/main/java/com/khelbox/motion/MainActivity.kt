@@ -112,6 +112,34 @@ class MainActivity : ComponentActivity() {
         fileReply = null
         reply?.onReceiveValue(uri?.takeIf { it.scheme == "content" }?.let { arrayOf(it) })
     }
+    private lateinit var hubActions: List<Button>
+    private var hoverAction: Button? = null
+    private var hoverSince = 0L
+    private var lastNavigationFrame = 0L
+    private var fired = false
+
+    private fun navigateHub(pose: Frame) {
+        val points = pose.players.firstOrNull()
+        val wrist = listOf(16, 15).firstNotNullOfOrNull { points?.getOrNull(it)?.takeIf { joint -> joint.confidence >= .55f } }
+        val actions = hubActions.filter { it.isEnabled }
+        val target = if (gameContainer == null && wrist != null && wrist.x > .65f && actions.isNotEmpty()) {
+            val index = (((wrist.y - .12f) / .72f) * actions.size).toInt().coerceIn(actions.indices)
+            actions[index]
+        } else null
+        if (target != hoverAction || pose.stamp - lastNavigationFrame > 400) {
+            hoverAction?.isPressed = false
+            hoverAction = target
+            target?.isPressed = true
+            target?.requestRectangleOnScreen(Rect(0,0,target.width,target.height))
+            hoverSince = pose.stamp
+            fired = false
+        }
+        lastNavigationFrame = pose.stamp
+        if (target != null && !fired && pose.stamp - hoverSince >= 1000) {
+            fired = true
+            target.performClick()
+        }
+    }
     private lateinit var preview: PreviewView
     private lateinit var overlay: PoseView
     private lateinit var status: TextView
@@ -133,7 +161,7 @@ class MainActivity : ComponentActivity() {
         panel.addView(label("KhelBox  /  MOTION HUB",23f))
         status=label("Start the camera to begin.",15f); panel.addView(status)
         address=label("TV address appears here",14f).apply { setTextIsSelectable(true) }; panel.addView(address)
-        panel.addView(label("Place phone horizontally near the TV. Step back until hands and feet are visible.",13f))
+        panel.addView(label("Once tracking starts, point to the right and move your wrist up or down. Hold on a highlighted button to select it.",13f))
         toggle=Button(this).apply { text="Start motion hub";setOnClickListener { if(active) stopHub() else ask() } };panel.addView(toggle)
         panel.addView(Button(this).apply { text="Switch camera";setOnClickListener { front=!front;if(active) bindCamera(generation) } })
         localPlay=Button(this).apply {
@@ -148,6 +176,7 @@ class MainActivity : ComponentActivity() {
                 showGame("file:///android_asset/arcade/touch.html")
             }
         })
+        hubActions = (0 until panel.childCount).mapNotNull { panel.getChildAt(it) as? Button }
         layout.addView(ScrollView(this).apply { addView(panel) },LinearLayout.LayoutParams(0,-1,1f))
         root=FrameLayout(this).apply { addView(layout,FrameLayout.LayoutParams(-1,-1)) }
         setContentView(root)
@@ -229,6 +258,7 @@ class MainActivity : ComponentActivity() {
                             runOnUiThread {
                                 if (active && generation == id) {
                                     frame = f
+                                    navigateHub(f)
                                     overlay.players = f.players
                                     overlay.ratio = ratio
                                     overlay.invalidate()
@@ -321,6 +351,8 @@ class MainActivity : ComponentActivity() {
         }
         browser.addJavascriptInterface(object {
             @android.webkit.JavascriptInterface
+            fun backToHub() { browser.post { if (gameWeb === browser) closeGame() } }
+            @android.webkit.JavascriptInterface
             fun speak(line: String) {
                 browser.post { coachLine(browser, line) }
             }
@@ -357,6 +389,8 @@ class MainActivity : ComponentActivity() {
         }
     }
     private fun stopHub() {
+        hoverAction?.isPressed = false
+        hoverAction = null
         closeGame()
         sessionToken=null;localPlay.isEnabled=false
         active=false;generation++;provider?.unbindAll();server?.stop();server=null;frame=Frame()

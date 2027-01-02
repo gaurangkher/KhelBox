@@ -3,6 +3,9 @@
 <body>
 <header><div class="brand"><span class="mark">K</span><span>KhelBox</span></div><span id="connection" role="status">Choose a controller</span><button class="ionOnly" id="ionSound" aria-pressed="true">Sound on</button><button class="ionOnly" id="ionPause">Pause</button><div id="beatPanel" hidden><button id="voiceToggle" aria-pressed="true">Voice on</button><button id="beatToggle" aria-pressed="true">♫ Music on</button><input type="range" id="beatLevel" aria-label="Music volume" min="0" max="100" value="35"></div><button id="openStudio" class="subtle">Studio</button><button id="full" class="subtle">Full screen</button></header>
 <main>
+<nav class="category-nav" aria-label="KhelBox categories"><button id="categoryArcade" aria-pressed="true">Arcade</button><button id="categoryWellness" aria-pressed="false" class="subtle">Wellness</button></nav>
+<div id="arcadeGame">
+<div id="tempoWellnessHeader" hidden><button id="tempoBack" class="wellness-back subtle">‹ Back to Wellness</button><h1 id="tempoWellnessTitle" tabindex="-1">Tempo Circuit</h1></div>
 <section class="title"><div><label class="tag" for="game">Choose game</label><h1><select id="game" aria-label="Choose game"></select></h1><p id="description"></p></div><div class="scores"><div><small id="scoreLabel">Score</small><b id="score">0</b></div><div><small>Time</small><b id="time">–</b></div><div id="secondScore" hidden><small>P2 · Right</small><b id="score2">0</b></div><div id="personalBest"><small>Best</small><b id="best">0</b></div></div></section>
 <section class="arena" aria-label="Game play area">
 <canvas id="canvas"></canvas>
@@ -23,5 +26,7 @@
 </section>
 <aside id="cameraPanel" hidden><video id="preview" autoplay playsinline muted></video><div id="camDetails"><strong id="metrics">Waiting for camera</strong><p id="calStatus">Calibration required</p></div></aside>
 <section id="hubPanel" hidden><div><strong>Play on a TV or another device</strong><p>Open this address on a device on the same Wi-Fi.</p><input id="hubAddress" readonly aria-label="Motion hub address"></div><button id="copy" class="subtle">Select link</button></section>
-<footer><button hidden id="workPause">Pause</button><button id="reset" class="subtle">Reset round</button><button id="stop" class="subtle" hidden>Stop camera / change mode</button><small>Clear a space around you before playing.</small></footer>
-</main><!--STUDIO--><script>/*SCRIPT*/</script></body></html>
+</div>
+<!--WELLNESS-->
+<footer id="arcadeFooter"><button hidden id="workPause">Pause</button><button id="reset" class="subtle">Reset round</button><button id="stop" class="subtle" hidden>Stop camera / change mode</button><small>Clear a space around you before playing.</small></footer>
+</main><aside id="motionTools"><button id="motionHubBack" hidden>Back to hub</button><button id="motionToggle" class="subtle" aria-pressed="false">Motion navigation</button><span id="motionMessage" role="status"></span></aside><div id="motionCursor" hidden aria-hidden="true"></div><div id="motionPicker" hidden role="dialog" aria-label="Choose an option"><div class="pickerPanel"><h2 id="pickerTitle">Choose</h2><div id="pickerOptions"></div><button id="pickerClose" class="subtle">Close</button></div></div><!--STUDIO--><script>/*SCRIPT*/</script></body></html>

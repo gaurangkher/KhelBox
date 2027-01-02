@@ -107,8 +107,22 @@ export function build() {
   const engine = runtimeSource();
   const bundle = `"use strict";\n${engine}\nvar arcade = createArcade([\n${entries.join(',\n')}\n]);\n`;
   validate(bundle);
-  const script = (bundle + read('web/models.js').replace(/^export /gm,'') + read('web/flight.js') + read('web/app.js').replace('/*BEAT*/',readFileSync(new URL('web/tempo.mp3',root)).toString('base64')) + '\n' + read('web/studio.js')).replace(/<\/script/gi, '<\\/script');
-  const html = read('web/template.html').replace('/*STYLE*/', () => read('web/style.css') + read('web/studio.css') + read('web/flight.css'))
+  const asset = name => new URL('web/assets/instructor/'+name,root);
+  const bounds = JSON.parse(readFileSync(asset('poses.json'),'utf8'));
+  const posters = Object.fromEntries(Object.keys(bounds).map(pose => [
+    pose, 'data:image/jpeg;base64,'+readFileSync(asset(pose+'.jpg')).toString('base64')
+  ]));
+  const guide = read('web/yoga-guide.js')
+    .replace('/*INSTRUCTOR_BOUNDS*/', () => JSON.stringify(bounds))
+    .replace('/*INSTRUCTOR_POSTERS*/', () => JSON.stringify(posters))
+    .replace('/*INSTRUCTOR_MODEL*/', () => readFileSync(asset('instructor.glb')).toString('base64'))
+    .replace('/*INSTRUCTOR_PLAYER*/', () =>
+      '/* '+readFileSync(asset('THREE-LICENSE.txt'),'utf8')+' */\n'+readFileSync(asset('player.min.js'),'utf8'));
+  const wellness = ['yoga-engine','sun-engine','yoga-guide','yoga-ui','sun-ui','category-ui']
+    .map(name => name==='yoga-guide' ? guide : read('web/'+name+'.js').replace(/^export /gm,'')).join('\n');
+  const script = (bundle + read('web/models.js').replace(/^export /gm,'') + read('web/flight.js') + read('web/app.js').replace('/*BEAT*/',readFileSync(new URL('web/tempo.mp3',root)).toString('base64')) + '\n' + read('web/motion-nav.js') + '\n' + read('web/studio.js') + '\n' + wellness).replace(/<\/script/gi, '<\\/script');
+  const html = read('web/template.html').replace('/*STYLE*/', () => read('web/style.css') + read('web/studio.css') + read('web/flight.css') + read('web/wellness.css'))
+    .replace('<!--WELLNESS-->', () => read('web/wellness.html'))
     .replace('<!--STUDIO-->', () => read('web/studio.html'))
     .replace('/*SCRIPT*/', () => script);
   return {

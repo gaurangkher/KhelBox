@@ -2,6 +2,16 @@
 
 An original, local-first motion gaming prototype. The phone runs native AI tracking and hosts a small game receiver; the display never receives camera images. Collect seeds in Star Garden, catch falling meteors in Meteor Catch or swipe through spinning 3D fruit in Sky Harvest.
 
+## Motion navigation
+
+Choose **Motion navigation** to enable the camera for menus. On a connected motion-hub receiver the cursor is available immediately. Point with your right wrist, or use your left when the right wrist is out of view. Hold over a control until the ring fills. Hold near the top or bottom edge of a scrollable panel to see more choices. Touch, mouse, and keyboard controls remain available.
+
+On Apple TV, connect the phone hub, point left or right to move focus, then raise and hold your hand to select. On the Android hub screen, hold your wrist to the right and move it up or down to highlight a hub action.
+
+## Practice yoga
+
+Run `npm run dev`, open [KhelBox](http://127.0.0.1:8080/), and select **Wellness**. Choose Yoga Coach for a guided standing session or Surya Namaskar for a one- or two-round flow. Both show an animated instructor and support camera coaching and camera-free follow-along. Select Tempo Circuit in the same Wellness library for an interval workout. [Wellness guide](WELLNESS.md)
+
 ## Train with Tempo Circuit
 
 Run `npm run dev` and open [Tempo Circuit](http://127.0.0.1:8080/#tempo-circuit). Select a course and one to eight rounds. The six-second countdown is for setup. Allow separate time to warm up and cool down.
