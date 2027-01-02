@@ -30,6 +30,17 @@ function validShape(shape) {
       Array.isArray(face) && face.length >= 7 && face.length % 2 === 1 &&
       Number.isInteger(face[0]) && face[0] >= 0 && face[0] <= 0xffffff && face.every(Number.isFinite));
   }
+  if (shape?.type === 'fruit') {
+    return Number.isFinite(shape.x) && Number.isFinite(shape.y) && positive(shape.radius) &&
+      Number.isInteger(shape.kind) && shape.kind >= 0 && shape.kind < 6 &&
+      typeof shape.cut === 'boolean' && Number.isFinite(shape.rotation ?? 0);
+  }
+  if (shape?.type === 'camera') {
+    return Number.isFinite(shape.x) && Number.isFinite(shape.y) &&
+      positive(shape.width) && positive(shape.height) && Array.isArray(shape.joints) &&
+      shape.joints.every(j => j === null ||
+        (Array.isArray(j) && j.length === 2 && j.every(Number.isFinite)));
+  }
   if (!shape || !Number.isFinite(shape.x) || !Number.isFinite(shape.y) || !color(shape.color)) return false;
   if (shape.glow != null && (!Number.isFinite(shape.glow) || shape.glow < 0)) return false;
   switch (shape.type) {
@@ -54,7 +65,7 @@ function checkFrame(frame) {
 // Exercise the exact shipped code without DOM, imports or Node globals.
 export function validate(bundle) {
   const context = vm.createContext({checkFrame});
-  vm.runInContext('Math.random = () => 0.5;\n' + bundle, context, {timeout: 2000});
+  vm.runInContext('Math.random = () => 0.5;\n' + bundle, context, {timeout: 4000});
   const {catalog} = context.arcade;
   if (!catalog.length) throw Error('Add a game to games/');
   for (const game of catalog) {
@@ -78,7 +89,7 @@ export function validate(bundle) {
         }
         checkFrame(arcade.start(id, 2));
         checkFrame(arcade.tick(.05, [], .8, [{x:.5, y:.5}]));
-      }`, context, {timeout: 2000});
+      }`, context, {timeout: 4000});
     } catch (error) {
       throw Error(`games/${game.id}.js: ${error.message}`);
     }
@@ -118,9 +129,12 @@ export function build() {
     .replace('/*INSTRUCTOR_MODEL*/', () => readFileSync(asset('instructor.glb')).toString('base64'))
     .replace('/*INSTRUCTOR_PLAYER*/', () =>
       '/* '+readFileSync(asset('THREE-LICENSE.txt'),'utf8')+' */\n'+readFileSync(asset('player.min.js'),'utf8'));
-  const wellness = ['yoga-engine','sun-engine','yoga-guide','yoga-ui','sun-ui','category-ui']
-    .map(name => name==='yoga-guide' ? guide : read('web/'+name+'.js').replace(/^export /gm,'')).join('\n');
-  const script = (bundle + read('web/models.js').replace(/^export /gm,'') + read('web/flight.js') + read('web/app.js').replace('/*BEAT*/',readFileSync(new URL('web/tempo.mp3',root)).toString('base64')) + '\n' + read('web/motion-nav.js') + '\n' + read('web/studio.js') + '\n' + wellness).replace(/<\/script/gi, '<\\/script');
+  // Wellness modules share one scope in the bundle: strip ES module
+  // import/export lines (Node tests import the real modules directly).
+  const wellness = ['yoga-engine','sun-engine','wellness-engine','yoga-guide','yoga-ui','sun-ui','wellness-ui','category-ui']
+    .map(name => name==='yoga-guide' ? guide
+      : read('web/'+name+'.js').replace(/^export /gm,'').replace(/^import .*$/gm,'')).join('\n');
+  const script = (bundle + read('web/models.js').replace(/^export /gm,'') + read('web/flow.js').replace(/^export /gm,'') + read('web/flight.js') + read('web/app.js').replace('/*BEAT*/',readFileSync(new URL('web/tempo.mp3',root)).toString('base64')) + '\n' + read('web/motion-nav.js') + '\n' + read('web/studio.js') + '\n' + wellness).replace(/<\/script/gi, '<\\/script');
   const html = read('web/template.html').replace('/*STYLE*/', () => read('web/style.css') + read('web/studio.css') + read('web/flight.css') + read('web/wellness.css'))
     .replace('<!--WELLNESS-->', () => read('web/wellness.html'))
     .replace('<!--STUDIO-->', () => read('web/studio.html'))

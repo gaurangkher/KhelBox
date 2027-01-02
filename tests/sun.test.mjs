@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {SUN_POSES,SUN_ORDER,SUN_FOLLOW_SECONDS,sunSequence,sunReference,sunAssess,sunStart,sunStep,sunManual,sunPause} from '../web/sun-engine.js';
+import {SUN_POSES,SUN_ORDER,SUN_FOLLOW_SECONDS,SUN_PACES,sunSequence,sunReference,sunAssess,sunStart,sunStep,sunManual,sunPause} from '../web/sun-engine.js';
 const points=(pose,aspect=1.12,mirror=false)=>{const ref=sunReference(pose);return Array.from({length:33},(_,i)=>{if(!ref[i])return {x:0,y:0,confidence:0};let x=.5+(ref[i][0]-.5)*1.12/aspect;if(mirror)x=1-x;return{x,y:ref[i][1],confidence:1}})};
 const sample=(pose,seq,at,aspect=1.12,mirror=false)=>({points:points(pose,aspect,mirror),seq,at,aspect});
 test('one round uses 12 modified steps; two rounds share prayer and alternate lead-leg instruction',()=>{
@@ -64,4 +64,23 @@ test('timed mode never produces detected results, manual and skipped are disting
  for(let t=250;t<=SUN_FOLLOW_SECONDS*1000;t+=250)s=sunStep(s,t,.25,null);
  assert.equal(s.results[0].kind,'follow');s=sunManual(s,'manual',13000);s=sunManual(s,'skipped',14000);
  assert.deepEqual(s.results.map(r=>r.kind),['follow','manual','skipped']);
+});
+
+test('four rounds share prayer and keep alternating the lead leg',()=>{
+ const seq=sunSequence(4);
+ assert.equal(seq.length,45);
+ assert.deepEqual(seq.filter(s=>s.pose==='lunge').map(s=>s.lead),
+  ['right','right','left','left','right','right','left','left']);
+ assert.equal(seq.filter(s=>s.pose==='prayer').length,5);
+ assert.equal(sunSequence(3).length,12); // unsupported counts fall back to one round
+});
+test('follow-along pace choices change step timing, invalid pace falls back',()=>{
+ for(const pace of SUN_PACES){
+  let s=sunStart(1,true,0,pace.seconds);
+  for(let t=250;t<=pace.seconds*1000;t+=250)s=sunStep(s,t,.25,null);
+  assert.equal(s.index,1,pace.id);
+  assert.equal(s.results[0].kind,'follow');
+ }
+ let s=sunStart(1,true,0,999);
+ assert.equal(s.pace,SUN_FOLLOW_SECONDS);
 });

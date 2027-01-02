@@ -3,8 +3,8 @@
 Open KhelBox → Wellness → Surya Namaskar. This is a **modified** guided 12-step Sun Salutation, not a claim to reproduce every traditional style. It replaces Ashtanga Namaskara (eight-point lowering) with knees-down tabletop, uses a low-cobra option, avoids a forced backbend and allows manual progression, skipping and pausing.
 
 ## Session options
-- One round: 12 steps; camera-free timing is 12 seconds per step (~2.4 minutes).
-- Two rounds: 23 steps; final prayer is shared with the start of round two, and lead-leg cues alternate. ~4.6 minutes in camera-free mode.
+- One round: 12 steps. Two rounds: 23 steps. Four rounds: 45 steps. The closing prayer is shared with the next round's opening, and lead-leg cues alternate each round.
+- Follow-along pace is a choice: Gentle (16 s/step), Steady (12 s/step, default), or Flowing (8 s/step). Camera-assisted mode is always self-paced.
 - Camera-assisted timing is variable: there is no deadline to achieve the target. After an instruction interval, a stable approximate outline advances to the next expected pose.
 - Voice instructions, visual reference, next-pose preview, breathing reminders, pause, manual continue and skip. No breath holding or alignment score.
 

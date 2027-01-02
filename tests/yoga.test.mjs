@@ -6,7 +6,7 @@ function frame(pose,aspect=1.12){
  for(const [i,[x,y]] of Object.entries(yogaReference(pose)))p[i]={x:.5+(x-.5)*1.12/aspect,y,confidence:1};
  return p;
 }
-test('all five pose references match at landscape and portrait camera aspect ratios',()=>{
+test('all eight pose references match at landscape and portrait camera aspect ratios',()=>{
  for(const pose of Object.keys(YOGA_POSES))for(const aspect of [1.12,4/3,16/9,1])assert.equal(yogaAssess(frame(pose,aspect),pose,aspect).matched,true,pose+' '+aspect);
 });
 test('missing joints and truncated feet are not judged',()=>{
@@ -41,4 +41,22 @@ test('misalignment never prevents transition, skips and completion preserve resu
 test('follow along progresses without fake form score',()=>{
  let s=yogaStart(YOGA_SESSIONS[0]);s=ticks(s,16,missing,true);assert.equal(s.phase,'hold');
  s=ticks(s,80,missing,true);assert.equal(s.index,1);assert.equal(s.results[0].visible,0);assert.equal(s.results[0].matched,0);
+});
+
+test('prayer, reach and fold cues are pose specific',()=>{
+ assert.match(yogaAssess(frame('mountain'),'prayer',1.12).cue,/hands together/);
+ assert.match(yogaAssess(frame('mountain'),'reach',1.12).cue,/Reach both arms upward/);
+ assert.match(yogaAssess(frame('mountain'),'fold',1.12).cue,/Hinge gently/);
+ // A folded shape is not judged as mountain: the torso is foreshortened.
+ assert.equal(yogaAssess(frame('fold'),'mountain',1.12).visible,false);
+ assert.equal(yogaAssess(frame('prayer'),'reach',1.12).matched,false);
+});
+test('five sessions use the wider pose set and reference real poses',()=>{
+ assert.equal(YOGA_SESSIONS.length,5);
+ const used=new Set(YOGA_SESSIONS.flatMap(s=>s.steps.map(([pose])=>pose)));
+ assert.deepEqual([...used].sort(),Object.keys(YOGA_POSES).sort());
+ for(const session of YOGA_SESSIONS)
+  for(const [pose,seconds] of session.steps){
+   assert.ok(YOGA_POSES[pose],pose);assert.ok(seconds>=15&&seconds<=30);
+  }
 });

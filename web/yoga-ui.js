@@ -1,6 +1,26 @@
 // Uses the same camera lifecycle and 33-slot frame protocol as Star Garden.
 let yogaOpen=false,yogaSession=YOGA_SESSIONS[0],yogaRun=null,yogaPracticeMode=false,yogaPrev=0,yogaKey='',yogaLastCue='',yogaCandidate='',yogaCueSince=0,yogaSpokenAt=0;
-const yogaCards=['yogaResetSession','yogaMorningSession','yogaStrengthSession'];
+const yogaCards=[];
+// Session cards come from YOGA_SESSIONS data so new sessions appear without
+// markup changes. Duration includes the get-ready time before each pose.
+function yogaSessionMinutes(session){
+ const seconds=session.steps.reduce((n,[,d])=>n+d+4,0);
+ return '~ '+(Math.round(seconds/30)/2)+' min · '+session.steps.length+' poses';
+}
+function buildYogaCards(){
+ const grid=$('yogaSessionGrid');
+ if(!grid||yogaCards.length)return;
+ YOGA_SESSIONS.forEach((session,i)=>{
+  const card=document.createElement('button');
+  card.className='session-card';card.id='yogaSession-'+session.id;
+  const name=document.createElement('strong');name.textContent=session.name;
+  const meta=document.createElement('small');meta.textContent=yogaSessionMinutes(session);
+  const desc=document.createElement('span');desc.textContent=session.description;
+  card.append(name,meta,desc);
+  card.onclick=()=>yogaSelect(i);
+  grid.appendChild(card);yogaCards.push(card.id);
+ });
+}
 function yogaSpeak(message){
  if(!$('yogaVoice').checked||!window.speechSynthesis||!window.SpeechSynthesisUtterance)return;
  try{window.speechSynthesis.cancel();const u=new window.SpeechSynthesisUtterance(message);u.rate=.88;window.speechSynthesis.speak(u)}catch{}
@@ -33,10 +53,55 @@ function drawYogaPlayer(canvas,points,aspect,video){
  if(video?.readyState>=2){c.save();c.translate(ox+iw,oy);c.scale(-1,1);c.drawImage(video,0,0,iw,ih);c.restore();c.fillStyle='#081f1c35';c.fillRect(ox,oy,iw,ih)}
  else{c.strokeStyle='#65876c44';c.lineWidth=1;for(let a=.1;a<1;a+=.2){c.beginPath();c.moveTo(ox+iw*.07,oy+ih*a);c.lineTo(ox+iw*.93,oy+ih*a);c.stroke()}c.fillStyle='#b7ef9222';c.fillRect(ox+iw*.08,oy+ih*.94,iw*.84,ih*.03)}
  const get=i=>{const a=points?.[i];if(!valid(a))return null;return {x:ox+iw*a.x,y:oy+ih*a.y}};
- c.strokeStyle='#beffb0';c.lineCap='round';c.lineWidth=Math.max(3,ih*.025);
- for(const [a,b] of YOGA_LINKS){const p=get(a),q=get(b);if(p&&q){c.beginPath();c.moveTo(p.x,p.y);c.lineTo(q.x,q.y);c.stroke()}}
- c.fillStyle='#f9eab0';for(const i of YOGA_JOINTS){const p=get(i);if(p){c.beginPath();c.arc(p.x,p.y,Math.max(2,ih*.015),0,Math.PI*2);c.fill()}}
- const head=get(0);if(head){c.beginPath();c.arc(head.x,head.y,ih*.055,0,Math.PI*2);c.stroke()}
+ const unit=ih*.01;
+ // Tapered limb: a filled quad that narrows toward the far joint, with a
+ // soft outline so it stays readable over the camera image.
+ function limb(a,b,w0,w1,ink){
+  if(!a||!b)return;
+  const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1;
+  const nx=-dy/len,ny=dx/len;
+  c.beginPath();
+  c.moveTo(a.x+nx*w0,a.y+ny*w0);c.lineTo(b.x+nx*w1,b.y+ny*w1);
+  c.lineTo(b.x-nx*w1,b.y-ny*w1);c.lineTo(a.x-nx*w0,a.y-ny*w0);
+  c.closePath();c.fillStyle=ink;c.fill();
+  c.strokeStyle='rgba(8,31,28,.45)';c.lineWidth=Math.max(1,unit*.22);c.stroke();
+  c.beginPath();c.arc(a.x,a.y,w0,0,Math.PI*2);c.fillStyle=ink;c.fill();
+ }
+ const skin='rgba(217,139,96,.92)',top='rgba(64,116,199,.92)',leggings='rgba(52,58,66,.94)';
+ const P=i=>get(i);
+ // Legs in leggings, torso in a training top, arms and head as skin.
+ for(const [hip,knee,ankle] of [[23,25,27],[24,26,28]]){
+  limb(P(hip),P(knee),unit*2.5,unit*1.7,leggings);
+  limb(P(knee),P(ankle),unit*1.7,unit*1.05,leggings);
+  const a=P(ankle);if(a){c.beginPath();c.ellipse(a.x,a.y+unit*.5,unit*1.7,unit*.75,0,0,Math.PI*2);c.fillStyle=skin;c.fill()}
+ }
+ const shL=P(11),shR=P(12),hipL=P(23),hipR=P(24);
+ if(shL&&shR&&hipL&&hipR){
+  c.beginPath();
+  c.moveTo(shL.x,shL.y-unit*.6);c.lineTo(shR.x,shR.y-unit*.6);
+  c.lineTo(hipR.x,hipR.y+unit*1.2);c.lineTo(hipL.x,hipL.y+unit*1.2);
+  c.closePath();c.fillStyle=top;c.fill();
+  c.strokeStyle='rgba(8,31,28,.45)';c.lineWidth=Math.max(1,unit*.22);c.stroke();
+ }
+ for(const [sh,el,wr] of [[11,13,15],[12,14,16]]){
+  limb(P(sh),P(el),unit*1.85,unit*1.3,top);
+  limb(P(el),P(wr),unit*1.3,unit*.85,skin);
+  const hand=P(wr);if(hand){c.beginPath();c.arc(hand.x,hand.y,unit*1.05,0,Math.PI*2);c.fillStyle=skin;c.fill()}
+ }
+ const head=P(0),neck=shL&&shR?{x:(shL.x+shR.x)/2,y:(shL.y+shR.y)/2}:null;
+ if(head){
+  if(neck)limb(neck,head,unit*1.25,unit*1.5,skin);
+  const r=unit*4.4;
+  c.beginPath();c.arc(head.x,head.y,r,0,Math.PI*2);c.fillStyle=skin;c.fill();
+  // Hair cap and a small ponytail hint.
+  c.beginPath();c.arc(head.x,head.y-r*.18,r*1.02,Math.PI*1.02,Math.PI*1.98);
+  c.quadraticCurveTo(head.x,head.y-r*1.28,head.x-r*1.02,head.y-r*.18);
+  c.closePath();c.fillStyle='rgba(43,32,28,.95)';c.fill();
+  c.beginPath();c.ellipse(head.x+r*.92,head.y+r*.55,r*.3,r*.85,.35,0,Math.PI*2);
+  c.fillStyle='rgba(43,32,28,.9)';c.fill();
+  c.fillStyle='rgba(30,24,20,.9)';
+  for(const dx of [-.34,.34]){c.beginPath();c.arc(head.x+dx*r,head.y+r*.08,r*.09,0,Math.PI*2);c.fill()}
+ }
 }
 function yogaFinish(){
  yogaQuiet();$('yogaActive').hidden=true;$('yogaDone').hidden=false;
@@ -45,7 +110,7 @@ function yogaFinish(){
  const visible=yogaRun.results.reduce((n,r)=>n+r.visible,0),matched=yogaRun.results.reduce((n,r)=>n+r.matched,0);
  $('yogaFormSummary').textContent=yogaPracticeMode?'Follow-along mode — no form assessment recorded.':visible>0?'Approximate alignment matched for '+Math.round(matched)+' seconds of '+Math.round(visible)+' tracked seconds. This is not a measure of yoga ability.':'No reliable tracking was recorded.';
  if(mode==='camera'||mode==='hub')stop();
- wellnessRecordPractice('yoga',yogaRun.session.name,completed,yogaRun.session.steps.length);
+ wellnessRecordPractice('yoga',yogaRun.session.name,completed,yogaRun.session.steps.length,'poses');
  yogaSpeak('Practice complete. Take a moment to relax.');
 }
 function yogaRender(now){
@@ -84,7 +149,7 @@ function yogaRender(now){
   if(!yogaPracticeMode)drawYogaPlayer($('yogaPlayer'),fresh?frame.points:null,aspect,mode==='camera'&&!native?$('preview'):null);
  }
 }
-yogaCards.forEach((id,i)=>$(id).onclick=()=>yogaSelect(i));yogaSelect(0);
+buildYogaCards();yogaSelect(0);
 $('yogaStart').onclick=()=>yogaBegin(false);$('yogaPractice').onclick=()=>yogaBegin(true);
 $('yogaToggleVoice').onclick=()=>{$('yogaVoice').checked=!$('yogaVoice').checked;yogaSyncVoice();if(!$('yogaVoice').checked)yogaQuiet();else if(yogaRun&&yogaRun.phase!=='done')yogaSpeak(YOGA_POSES[yogaRun.session.steps[yogaRun.index][0]].cue)};
 $('yogaPause').onclick=()=>{if(!yogaRun)return;yogaRun={...yogaRun,paused:!yogaRun.paused};$('yogaPause').textContent=yogaRun.paused?'Resume':'Pause';if(yogaRun.paused)yogaQuiet()};

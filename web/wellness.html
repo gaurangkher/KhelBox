@@ -4,7 +4,7 @@
  <article class="wellness-activity">
   <div class="activity-art" aria-hidden="true"><canvas id="wellnessYogaGuide"></canvas></div>
   <div class="activity-details"><h3 id="wellnessYogaTitle">Yoga Coach</h3><p id="wellnessYogaDescription">Guided standing yoga with gentle posture feedback and spoken instruction.</p>
-   <ul class="activity-meta"><li id="wellnessYogaSessions">3 guided sessions</li><li id="wellnessYogaDuration">2–3.5 min</li><li>Beginner-friendly</li></ul>
+   <ul class="activity-meta"><li id="wellnessYogaSessions">5 guided sessions</li><li id="wellnessYogaDuration">2–4 min</li><li>Beginner-friendly</li></ul>
    <p class="activity-camera">Practice with or without a camera.</p>
    <button id="openYoga" class="activity-open">Explore yoga sessions</button>
   </div>
@@ -12,12 +12,37 @@
  <article class="wellness-activity sun-card">
   <div class="activity-art" aria-hidden="true"><canvas id="wellnessSunGuide"></canvas></div>
   <div class="activity-details"><h3>Surya Namaskar</h3><p>A guided, modified Sun Salutation flow with posture-aware transitions and gentle voice instruction.</p>
-   <ul class="activity-meta"><li>12-step flow</li><li>1 or 2 rounds</li><li>Side-view tracking</li></ul>
-   <p class="activity-camera">Camera-assisted or timed follow-along.</p>
+   <ul class="activity-meta"><li>12-step flow</li><li>1, 2 or 4 rounds</li><li>Side-view tracking</li></ul>
+   <p class="activity-camera">Camera-assisted or timed follow-along at your pace.</p>
    <button id="openSun" class="activity-open">Explore Sun Salutation</button>
   </div>
  </article>
+ <article class="wellness-activity mobility-card">
+  <div class="activity-art" aria-hidden="true"><canvas id="wellnessMobilityGuide"></canvas></div>
+  <div class="activity-details"><h3>Mobility &amp; Stretch</h3><p>Reach, open your chest, bend, fold, calf raises and gentle marching — guided holds and repetitions with kind feedback.</p>
+   <ul class="activity-meta"><li id="wellnessMobilitySessions">3 guided sessions</li><li>2–4 min</li><li>Chair-friendly</li></ul>
+   <p class="activity-camera">Practice with or without a camera.</p>
+   <button id="openMobility" class="activity-open">Explore mobility sessions</button>
+  </div>
+ </article>
+ <article class="wellness-activity balance-card">
+  <div class="activity-art" aria-hidden="true"><canvas id="wellnessBalanceGuide"></canvas></div>
+  <div class="activity-details"><h3>Balance Practice</h3><p>Weight shifts, heel-to-toe stands, single-leg stands and tree pose — wobble-friendly, with support always welcome.</p>
+   <ul class="activity-meta"><li id="wellnessBalanceSessions">2 guided sessions</li><li>2–4 min</li><li>Wall or chair nearby</li></ul>
+   <p class="activity-camera">Practice with or without a camera.</p>
+   <button id="openBalance" class="activity-open">Explore balance sessions</button>
+  </div>
+ </article>
+ <article class="wellness-activity breathing-card">
+  <div class="activity-art" aria-hidden="true"><canvas id="wellnessBreathingGuide"></canvas></div>
+  <div class="activity-details"><h3>Breathing &amp; Relax</h3><p>Paced breathing with a calming visual guide that breathes with you. Pauses are always optional.</p>
+   <ul class="activity-meta"><li>3 patterns</li><li>1–5 min</li><li>No camera needed</li></ul>
+   <p class="activity-camera">Sit or stand comfortably; leave whenever you like.</p>
+   <button id="openBreathing" class="activity-open">Explore breathing</button>
+  </div>
+ </article>
  <article class="wellness-activity tempo-card">
+  <div class="activity-art" aria-hidden="true"><canvas id="wellnessTempoGuide"></canvas></div>
   <div class="activity-details"><h3>Tempo Circuit</h3><p>Choose a course and alternate timed movement intervals with recovery. Follow the coach or use the camera to count reps.</p>
    <button id="openTempo" class="activity-open">Choose a circuit</button>
   </div>
@@ -29,11 +54,7 @@
  <div class="yoga-title"><div><div class="tag">Guided movement</div><h1 id="yogaTitle" tabindex="-1">Yoga Coach</h1><p>Learn at your own pace, with gentle camera-based cues.</p></div><span class="yoga-pill" id="yogaTracking">Camera off</span></div>
  <div id="yogaSetup" class="yoga-setup">
   <h2>Choose your practice</h2>
-  <div class="session-grid">
-   <button class="session-card" id="yogaResetSession"><strong>Daily reset</strong><small>~ 2 min · 4 poses</small><span>Easy standing introduction</span></button>
-   <button class="session-card" id="yogaMorningSession"><strong>Morning mobility</strong><small>~ 3.5 min · 7 poses</small><span>Shoulders and gentle standing flow</span></button>
-   <button class="session-card" id="yogaStrengthSession"><strong>Standing foundations</strong><small>~ 3 min · 7 poses</small><span>Explore Warrior II on both sides</span></button>
-  </div>
+  <div class="session-grid" id="yogaSessionGrid"></div>
   <div class="yoga-prep"><strong id="yogaSelected">Daily reset selected</strong><p>Place the camera on a stable surface. Face it with your whole body visible, one person at a time. Keep space around you and use support if needed. Stop if anything hurts or you feel dizzy.</p><label class="voice-option"><input id="yogaVoice" type="checkbox"> Spoken instruction and feedback</label><p id="yogaError" role="status"></p><div class="actions"><button id="yogaStart">Start with camera</button><button id="yogaPractice" class="subtle">Follow along without camera</button></div></div>
  </div>
  <div id="yogaActive" hidden>
@@ -57,7 +78,10 @@
   <div class="session-grid sun-sessions">
    <button class="session-card" id="sunOne" aria-pressed="true"><strong>One round</strong><small>12 steps · ~2.5 min follow-along</small><span>Learn the sequence</span></button>
    <button class="session-card" id="sunTwo" aria-pressed="false"><strong>Two rounds</strong><small>23 steps · ~4.5 min follow-along</small><span>Repeat with the other lead leg</span></button>
+   <button class="session-card" id="sunFour" aria-pressed="false"><strong>Four rounds</strong><small>45 steps · ~9 min follow-along</small><span>A fuller practice, alternating lead legs</span></button>
   </div>
+  <h2 class="wellness-section-title sun-pace-title">Follow-along pace</h2>
+  <div class="session-grid sun-paces" id="sunPaceGrid"></div>
   <div class="yoga-prep"><strong>Before you begin</strong><p>Use a stable camera in landscape, side-on to your mat. Keep your head, hands and feet in view when standing and on the floor. Leave space to move. This version replaces the traditional eight-point lowering with tabletop. Skip any movement that is uncomfortable.</p><label class="voice-option"><input id="sunVoice" type="checkbox" checked> Spoken instruction</label><p id="sunError" role="status"></p><div class="actions"><button id="sunStart">Start with camera</button><button id="sunPractice" class="subtle">Follow along without camera</button></div></div>
  </div>
  <div id="sunActive" hidden>
@@ -70,4 +94,68 @@
  </div>
  <div id="sunDone" class="yoga-prep" hidden><h2>Flow complete</h2><p id="sunSummary"></p><p id="sunAssessmentSummary"></p><button id="sunAgain">Choose another flow</button></div>
  <p class="yoga-disclaimer">Camera feedback estimates approximate 2D shapes only. It cannot judge balance, ground contact, joint loading, safe range of motion or which anatomical leg leads. Breathe naturally, never force a position, and stop if you feel pain or dizziness.</p>
+</section>
+<section id="mobilityGame" hidden aria-label="Mobility and Stretch">
+ <button id="mobilityBack" class="wellness-back subtle">‹ Back to Wellness</button>
+ <div class="yoga-title"><div><div class="tag">Guided movement</div><h1 id="mobilityTitle" tabindex="-1">Mobility &amp; Stretch</h1><p>Reach, open, bend and march — gentle holds and repetitions, with support welcome.</p></div><span class="yoga-pill" id="mobilityTracking">Camera off</span></div>
+ <div id="mobilitySetup" class="yoga-setup">
+  <h2>Choose your practice</h2>
+  <div class="session-grid" id="mobilitySessionGrid"></div>
+  <div class="yoga-prep"><strong id="mobilitySelected"></strong><p>Face the camera with your whole body visible, one person at a time. Keep a chair or wall nearby for the calf raises and marching. Move only within a comfortable range, and stop if anything hurts or you feel dizzy.</p><label class="voice-option"><input id="mobilityVoice" type="checkbox" checked> Spoken instruction and feedback</label><p id="mobilityError" role="status"></p><div class="actions"><button id="mobilityStart">Start with camera</button><button id="mobilityPractice" class="subtle">Follow along without camera</button></div></div>
+ </div>
+ <div id="mobilityActive" hidden>
+  <div class="yoga-step"><div><small id="mobilityProgress"></small><h2 id="mobilityPose"></h2></div><div class="yoga-timer"><small id="mobilityPhase">Get ready</small><b id="mobilityTime">4</b><small id="mobilityTimeUnit">seconds</small></div></div>
+  <div class="yoga-grid">
+   <div class="yoga-view"><div class="view-heading">Follow the guide</div><canvas id="mobilityGuide" aria-label="3D instructor demonstrating the movement"></canvas><p id="mobilityInstruction"></p></div>
+   <div class="yoga-view" id="mobilityPlayerPanel"><div class="view-heading">Your movement <span id="mobilityMatch"></span></div><canvas id="mobilityPlayer" aria-label="Live camera or tracked skeleton"></canvas><p id="mobilityFeedback" role="status"></p></div>
+  </div>
+  <div class="yoga-coach"><div><small>Breathing reminder</small><p id="mobilityBreath"></p></div><div class="yoga-breath-dot" aria-hidden="true"></div></div>
+  <progress id="mobilityBar" class="wellness-bar" max="1" value="0" aria-label="Session progress"></progress>
+  <div class="actions yoga-controls"><button id="mobilityPause" class="subtle">Pause</button><button id="mobilityToggleVoice" class="subtle" aria-pressed="true">Voice on</button><button id="mobilitySkip" class="subtle">Skip movement</button><button id="mobilityEnd" class="subtle">End session</button></div>
+ </div>
+ <div id="mobilityDone" class="yoga-prep" hidden><h2>Practice complete</h2><p id="mobilitySummary"></p><p id="mobilityFormSummary"></p><p>Notice how your shoulders and legs feel. Gentle consistency matters more than range.</p><button id="mobilityAgain">Choose another session</button></div>
+ <p class="yoga-disclaimer">Camera feedback estimates visible shapes only; it cannot assess joint loading, pain, or safe range of motion. Follow your comfort rather than the app's suggestions, and use support whenever you like.</p>
+</section>
+<section id="balanceGame" hidden aria-label="Balance Practice">
+ <button id="balanceBack" class="wellness-back subtle">‹ Back to Wellness</button>
+ <div class="yoga-title"><div><div class="tag">Guided movement</div><h1 id="balanceTitle" tabindex="-1">Balance Practice</h1><p>Steady, wobble-friendly balance work. A wall or chair beside you is part of the practice.</p></div><span class="yoga-pill" id="balanceTracking">Camera off</span></div>
+ <div id="balanceSetup" class="yoga-setup">
+  <h2>Choose your practice</h2>
+  <div class="session-grid" id="balanceSessionGrid"></div>
+  <div class="yoga-prep"><strong id="balanceSelected"></strong><p>Stand beside a wall, counter or sturdy chair you can hold at any moment. Face the camera with your whole body visible. Toe taps down are always fine. Stop if you feel dizzy or unsafe.</p><label class="voice-option"><input id="balanceVoice" type="checkbox" checked> Spoken instruction and feedback</label><p id="balanceError" role="status"></p><div class="actions"><button id="balanceStart">Start with camera</button><button id="balancePractice" class="subtle">Follow along without camera</button></div></div>
+ </div>
+ <div id="balanceActive" hidden>
+  <div class="yoga-step"><div><small id="balanceProgress"></small><h2 id="balancePose"></h2></div><div class="yoga-timer"><small id="balancePhase">Get ready</small><b id="balanceTime">4</b><small id="balanceTimeUnit">seconds</small></div></div>
+  <div class="yoga-grid">
+   <div class="yoga-view"><div class="view-heading">Follow the guide</div><canvas id="balanceGuide" aria-label="3D instructor demonstrating the movement"></canvas><p id="balanceInstruction"></p></div>
+   <div class="yoga-view" id="balancePlayerPanel"><div class="view-heading">Your movement <span id="balanceMatch"></span></div><canvas id="balancePlayer" aria-label="Live camera or tracked skeleton"></canvas><p id="balanceFeedback" role="status"></p></div>
+  </div>
+  <div class="yoga-coach"><div><small>Breathing reminder</small><p id="balanceBreath"></p></div><div class="yoga-breath-dot" aria-hidden="true"></div></div>
+  <progress id="balanceBar" class="wellness-bar" max="1" value="0" aria-label="Session progress"></progress>
+  <div class="actions yoga-controls"><button id="balancePause" class="subtle">Pause</button><button id="balanceToggleVoice" class="subtle" aria-pressed="true">Voice on</button><button id="balanceSkip" class="subtle">Skip movement</button><button id="balanceEnd" class="subtle">End session</button></div>
+ </div>
+ <div id="balanceDone" class="yoga-prep" hidden><h2>Practice complete</h2><p id="balanceSummary"></p><p id="balanceFormSummary"></p><p>Wobbling is how balance improves. Well done for practicing.</p><button id="balanceAgain">Choose another session</button></div>
+ <p class="yoga-disclaimer">Camera feedback estimates visible shapes only; it cannot judge your balance, fall risk, or safe range of motion. Keep support within reach and follow your comfort rather than the app's suggestions.</p>
+</section>
+<section id="breathingGame" hidden aria-label="Breathing and Relax">
+ <button id="breathingBack" class="wellness-back subtle">‹ Back to Wellness</button>
+ <div class="yoga-title"><div><div class="tag">Guided breathing</div><h1 id="breathingTitle" tabindex="-1">Breathing &amp; Relax</h1><p>Breathe with the circle and the guide. Pauses are optional; leave whenever you like.</p></div></div>
+ <div id="breathingSetup" class="yoga-setup">
+  <h2>Choose a pattern</h2>
+  <div class="session-grid" id="breathingPatternGrid"></div>
+  <h2>Choose a length</h2>
+  <div class="session-grid breathing-lengths" id="breathingLengthGrid"></div>
+  <div class="yoga-prep"><strong id="breathingSelected"></strong><p>Sit or stand comfortably. Breathe through your nose or mouth, whichever feels natural, and never force a breath or a hold. If you feel dizzy or uncomfortable, return to normal breathing and stop.</p><label class="voice-option"><input id="breathingHolds" type="checkbox" checked> Include gentle pauses (uncheck to breathe continuously)</label><label class="voice-option"><input id="breathingVoice" type="checkbox"> Spoken phase cues</label><div class="actions"><button id="breathingBegin">Begin breathing</button></div></div>
+ </div>
+ <div id="breathingActive" hidden>
+  <div class="yoga-step"><div><small id="breathingProgress"></small><h2 id="breathingPhase">Breathe in</h2></div><div class="yoga-timer"><small>Phase</small><b id="breathingTime">5</b><small>seconds</small></div></div>
+  <div class="breathing-stage">
+   <div class="breathing-pacer-wrap" aria-hidden="true"><div class="breathing-pacer" id="breathingPacer"></div></div>
+   <div class="yoga-view breathing-guide-view"><div class="view-heading">Breathe with the guide</div><canvas id="breathingGuide" aria-label="3D instructor breathing with you"></canvas></div>
+  </div>
+  <progress id="breathingBar" class="wellness-bar" max="1" value="0" aria-label="Session progress"></progress>
+  <div class="actions yoga-controls"><button id="breathingPause" class="subtle">Pause</button><button id="breathingToggleVoice" class="subtle" aria-pressed="false">Voice off</button><button id="breathingEnd" class="subtle">End session</button></div>
+ </div>
+ <div id="breathingDone" class="yoga-prep" hidden><h2>Session complete</h2><p id="breathingSummary"></p><p>Take a moment before returning to your day.</p><button id="breathingAgain">Choose another pattern</button></div>
+ <p class="yoga-disclaimer">Paced breathing is a relaxation aid, not medical treatment. Breathe naturally if any pattern does not suit you, and stop if you feel dizzy or unwell.</p>
 </section>

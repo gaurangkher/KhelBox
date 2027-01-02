@@ -11,9 +11,11 @@ export const SUN_POSES={
  dog:{name:'Downward-facing dog',sanskrit:'Adho Mukha Svanasana',cue:'From hands and knees, lift your hips only as comfortable. Keep knees softly bent; you may stay in tabletop and continue manually.',breath:'Breathe naturally.'}
 };
 export const SUN_ORDER=['prayer','reach','fold','lunge','plank','tabletop','cobra','dog','lunge','fold','reach','prayer'];
+export const SUN_ROUNDS=[1,2,4];
 export function sunSequence(rounds=1){
- const n=rounds===2?2:1, result=[];
- for(let r=1;r<=n;r++)SUN_ORDER.forEach((pose,i)=>{if(r===2&&i===0)return;result.push({pose,round:r,step:i+1,lead:pose==='lunge'?(r===1?'right':'left'):null})});
+ const n=SUN_ROUNDS.includes(rounds)?rounds:1, result=[];
+ // Rounds share the closing/opening prayer; the lead leg alternates each round.
+ for(let r=1;r<=n;r++)SUN_ORDER.forEach((pose,i)=>{if(r>1&&i===0)return;result.push({pose,round:r,step:i+1,lead:pose==='lunge'?(r%2===1?'right':'left'):null})});
  return result;
 }
 // Reference diagrams, not clinical target coordinates. Coordinates in a 1.12:1 frame.
@@ -82,7 +84,15 @@ export function sunMatch(features,pose){
 export function sunAssess(points,pose,aspect){return sunMatch(sunFeatures(points,aspect),pose)}
 export const SUN_STABLE_MS=900;
 export const SUN_FOLLOW_SECONDS=12;
-export function sunStart(rounds=1,practice=false,now=0){return {steps:sunSequence(rounds),index:0,results:[],done:false,paused:false,practice,enteredAt:now,elapsed:0,lastSeq:null,lastAt:null,stableSince:null,samples:0,leftPrevious:true,assessment:{visible:false,matched:false,cue:''}}}
+// Follow-along pace: seconds per step. Camera mode is always self-paced.
+export const SUN_PACES=[
+ {id:'gentle',name:'Gentle',seconds:16,description:'More time in every pose'},
+ {id:'steady',name:'Steady',seconds:12,description:'A comfortable learning pace'},
+ {id:'flowing',name:'Flowing',seconds:8,description:'Move with the breath, once familiar'}
+];
+export function sunStart(rounds=1,practice=false,now=0,paceSeconds=SUN_FOLLOW_SECONDS){
+ const pace=SUN_PACES.some(p=>p.seconds===paceSeconds)?paceSeconds:SUN_FOLLOW_SECONDS;
+ return {steps:sunSequence(rounds),index:0,results:[],done:false,paused:false,practice,pace,enteredAt:now,elapsed:0,lastSeq:null,lastAt:null,stableSince:null,samples:0,leftPrevious:true,assessment:{visible:false,matched:false,cue:''}}}
 function sunAdvance(s,kind,now){
  const result={...s.steps[s.index],kind},index=s.index+1;
  return {...s,index,results:[...s.results,result],done:index===s.steps.length,enteredAt:now,elapsed:0,stableSince:null,samples:0,lastSeq:s.lastSeq,lastAt:null,leftPrevious:kind!=='detected',assessment:{visible:false,matched:false,cue:''}};
@@ -91,7 +101,7 @@ export function sunManual(s,kind,now){return !s||s.done||!['manual','skipped'].i
 export function sunPause(s,paused,now){return !s||s.done?s:{...s,paused,enteredAt:now,stableSince:null,samples:0,lastAt:null}}
 export function sunStep(s,now,dt,sample){
  if(!s||s.done||s.paused)return s;
- if(s.practice){const next={...s,elapsed:s.elapsed+Math.min(.25,Math.max(0,dt))};return next.elapsed>=SUN_FOLLOW_SECONDS?sunAdvance(next,'follow',now):next}
+ if(s.practice){const next={...s,elapsed:s.elapsed+Math.min(.25,Math.max(0,dt))};return next.elapsed>=(s.pace??SUN_FOLLOW_SECONDS)?sunAdvance(next,'follow',now):next}
  const reset={...s,stableSince:null,samples:0,assessment:{visible:false,matched:false,cue:'Waiting for fresh motion tracking.'}};
  // Only independent, recent pose frames count. Duplicate hub polls or render ticks never accumulate evidence.
  if(!sample||!Number.isSafeInteger(sample.seq)||sample.seq<0||!Number.isFinite(sample.at)||sample.at>now+50||now-sample.at>500)return reset;

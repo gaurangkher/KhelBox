@@ -1,10 +1,12 @@
 // Timed intervals. Both lanes share the clock, never the rep detector.
-const moves=['Knee drives','Squats','Overhead reaches','Side reaches'];
+const moves=['Knee drives','Squats','Overhead reaches','Side reaches','Calf raises','Side steps','Side bends'];
 const plans=[
   ['Full-body HIIT',30,15,[0,1,2,3],3],
   ['Low impact',20,25,[3,0,2],2],
   ['Leg endurance',35,25,[1,0],4],
-  ['Arms only',25,20,[2,3],3]
+  ['Arms only',25,20,[2,3],3],
+  ['Gentle mobility',20,25,[6,4,5,3],2],
+  ['Steady strength',30,20,[4,1,5,6],3]
 ];
 const courses=plans.map(([name,work,rest,order,rounds])=>({
   name,work,rest,order,rounds,moves:order.map(i=>moves[i]),seconds:(work+rest)*order.length
@@ -13,9 +15,12 @@ const ready=6;
 const duration=c=>ready+c.seconds*c.rounds;
 const label=(x,y,height,text,color='#f3f7ff')=>({type:'label',x,y,height,text,color});
 const mint='#68f9c6',gold='#ffbe74',blue='#92baff';
-const base=['Stand tall, feet down','Stand tall to start','Lower both hands','Bring arms to your sides'];
-const action=['Lift one knee at a time','Sit back into a squat','Reach up with both arms','Lift arms to shoulder level'];
-const back=['Place your foot down','Stand tall again','Lower both hands','Bring both arms down'];
+const base=['Stand tall, feet down','Stand tall to start','Lower both hands','Bring arms to your sides',
+  'Stand tall, feet flat','Bring your feet together','Stand tall and centered'];
+const action=['Lift one knee at a time','Sit back into a squat','Reach up with both arms','Lift arms to shoulder level',
+  'Rise up onto your toes','Step one foot out wide','Bend gently to one side'];
+const back=['Place your foot down','Stand tall again','Lower both hands','Bring both arms down',
+  'Lower your heels to the floor','Bring your feet back together','Return to tall and centered'];
 
 function resetRep(s) {
   s.phase=0;s.hold=0;s.lastSide=0;s.pose=null;s.failed=false;s.flash=0;
@@ -35,12 +40,14 @@ function interval(s,remaining) {
 // Compare joint positions in torso-relative units. A rep must begin and
 // end at neutral. A brief hold at each transition filters tracking jitter.
 function measure(move,j) {
-  const needed=move<2?[11,12,23,24,25,26,27,28]:[11,12,13,14,15,16];
+  const needed=move===2||move===3?[11,12,13,14,15,16]:
+    move===6?[11,12,23,24]:
+    move===4?[11,12,23,24,25,26,27,28,29,30,31,32]:[11,12,23,24,25,26,27,28];
   if(needed.some(i=>!j?.[i]))return null;
   const mean=(i,key='y')=>(j[i][key]+j[i+1][key])/2;
   const shoulder=mean(11),width=Math.abs(j[11].x-j[12].x);
   if(width<.045)return null;
-  if(move<2) {
+  if(move<2||move===4||move===5) {
     const torso=mean(23)-shoulder;
     if(torso<.07)return null;
     const legs=[23,24].map(i=>(j[i+2].y-j[i].y)/torso);
@@ -52,12 +59,46 @@ function measure(move,j) {
         active:Math.min(...legs)<.35 && foot>torso*.23,
         cue:mismatch?'Keep your torso centered':''};
     }
+    if(move===4) {
+      // A calf raise lifts the whole body, so hip-to-ankle barely changes;
+      // the foot segment is what rotates. Average how far the ankle and
+      // heel sit above the planted toes, per foot, in torso units.
+      const rise=[0,1].map(i=>((j[31+i].y-j[27+i].y)+(j[31+i].y-j[29+i].y))/2/torso);
+      const shins=[0,1].map(i=>(j[27+i].y-j[25+i].y)/torso);
+      const straight=Math.min(...legs,...shins)>.46;
+      return {home:straight&&Math.max(...rise)<.11,active:straight&&Math.min(...rise)>.18,
+        cue:!straight?'Keep your knees long':
+          Math.abs(rise[0]-rise[1])>.09?'Lift both heels together':''};
+    }
+    if(move===5) {
+      const stance=Math.abs(j[27].x-j[28].x)/width;
+      const spread=[27,28].map(i=>Math.abs(j[i].x-mean(23,'x')));
+      const crossed=(j[27].x-j[28].x)*(j[23].x-j[24].x)<0;
+      return {side:spread[0]>spread[1]?1:2,home:stance<1.05,active:stance>1.55,
+        cue:crossed?'Step out, then back together':''};
+    }
     const shins=mean(27)-mean(25);
     if(shins<.1*torso)return null;
     const knees=Math.abs(j[25].x-j[26].x),feet=Math.abs(j[27].x-j[28].x);
     return {home:Math.min(...legs)>.53,active:Math.max(...legs)<.40,
       cue:feet<width*.65?'Widen your stance':knees<feet*.62?'Keep knees aligned with toes':
         mismatch?'Center hips under shoulders':''};
+  }
+  if(move===6) {
+    const torso=mean(23)-shoulder;
+    if(torso<.07)return null;
+    // Shoulders shift sideways from the hips and the shoulder line tilts
+    // toward the bend. Requiring both keeps a hip sway or a shrug from
+    // counting. Side 1 is the landmark-left side, whichever way the
+    // camera faces, matching knee drives.
+    const shift=(mean(11,'x')-mean(23,'x'))/width;
+    const tilt=(j[11].y-j[12].y)/width;
+    const side=shift*Math.sign(j[23].x-j[24].x)>0?1:2;
+    const aligned=side===1?tilt:-tilt;
+    return {side,home:Math.abs(shift)<.16&&Math.abs(tilt)<.15,
+      active:Math.abs(shift)>.38&&aligned>.16,
+      cue:(Math.abs(shift)>.45&&aligned<.05)||(Math.abs(tilt)>.38&&Math.abs(shift)<.15)?
+        'Bend gently from your waist':''};
   }
   const y=[15,16].map(i=>(j[i].y-shoulder)/width);
   const reach=[15,16].map(i=>Math.abs(j[i].x-mean(11,'x'))/width);
@@ -72,12 +113,13 @@ function coach(s,dt,pose) {
   const m=s.stage.move, p=measure(m,pose?.joints);
   if(!p) {
     resetRep(s);
-    s.cue=m<2?'Show hips, knees and feet':'Show shoulders to hands';
+    s.cue=m===2||m===3?'Show shoulders to hands':
+      m===6?'Show shoulders and hips':'Show hips, knees and feet';
     return;
   }
   s.pose=pose;
-  const sideError=m===0&&s.phase===1&&p.active&&s.lastSide===p.side;
-  const fault=sideError?'Alternate legs':p.cue;
+  const sideError=(m===0||m===5||m===6)&&s.phase===1&&p.active&&s.lastSide===p.side;
+  const fault=sideError?(m===0?'Alternate legs':m===5?'Alternate your lead foot':'Alternate sides'):p.cue;
   s.fault=!!fault;
   if(fault)s.flash=0;
   if(fault && s.phase===2)s.failed=true;
@@ -100,12 +142,14 @@ function coach(s,dt,pose) {
 // planted foot fixed while the thigh and shin rotate around the knee.
 function trainer(out,s,x,r,a) {
   const p=s.stage,m=p.rest?-1:p.move,side=m===0||m===1;
-  const tempo=s.course.name==='Low impact' ? .68:1;
-  const t=s.time*tempo,cycle=t*(m===0?1.25:m===1 ? .42:.55);
+  const tempo=s.course.work<=20 ? .68:1;
+  const t=s.time*tempo,cycle=t*(m===0?1.25:m===1||m===6 ? .42:.55);
   const ease=v=>.5-.5*Math.cos(Math.PI*2*v);
   const k=ease(cycle),dip=m===1?k:0,breath=.006*Math.sin(s.time*3);
-  const scale=(m===2?1.41:1.69)*r,faces=[];
-  const xy=([u,v])=>[x+u*scale/a,.478+(v-(m===2 ? .426:.501))*scale];
+  // Side bends sway through upright to the other side; the rest pulse k.
+  const bend=m===6?Math.sin(cycle*Math.PI*2):0;
+  const scale=(m===2?1.41:m===6?1.48:1.69)*r,faces=[];
+  const xy=([u,v])=>[x+u*scale/a,.478+(v-(m===2 ? .426:m===6 ? .465:.501))*scale];
   const add=([u,v],dx,dy)=>[u+dx,v+dy];
   const arc=(q,len,b)=>add(q,len*Math.sin(b),len*Math.cos(b));
   function fill(ink,...pts){faces.push([ink,...pts.flatMap(xy)])}
@@ -130,18 +174,28 @@ function trainer(out,s,x,r,a) {
   const fabric=[0x182449,0x344378,0x5269a1],shadow=[0x101933,0x1c2a50,0x354775];
   const mint=0x63ffcd,hair=0x231a2e;
   const legs=[];
+  // Calf raises lift the ankle (and with it knee, hip and head) while the
+  // toes stay planted; side steps send one foot out and back, alternating
+  // the lead, with a small lift mid-step instead of a slide.
+  const heel=m===4?k:0,lead=Math.floor(cycle)%2?1:-1;
   for(const sign of [-1,1]){
-    const lift=m===0&&sign===(Math.floor(cycle)%2?1:-1)?k:0;
-    const foot=[side?sign*.028:sign*.11,.954];
-    const knee=arc(foot,-.237,side?-.065-dip*.46:sign*.12);
-    const hip=arc(knee,-.246,side ? .065+dip*1.34:sign*.105);
+    const lift=m===0&&sign===lead?k:0;
+    const stepping=m===5&&sign===lead,air=stepping?.035*Math.sin(Math.PI*k):0;
+    const foot=m===5?[sign*(.055+(stepping?.145*k:0)),.954-air]:
+      [side?sign*.028:sign*.11,.954-heel*.06];
+    let knee=arc(foot,-.237,side?-.065-dip*.46:sign*.12);
+    let hip=arc(knee,-.246,side ? .065+dip*1.34:sign*.105);
+    if(m===5){
+      hip=[sign*.056+lead*k*.025,.474];
+      knee=[(hip[0]+foot[0])/2+sign*.008,.716];
+    }
     const raised=arc(hip,.246,.065+lift*1.47);
-    legs.push({hip,knee:lift?raised:knee,foot,lift,sign});
+    legs.push({hip,knee:lift?raised:knee,foot,lift,sign,air:air+heel*.06});
   }
   const hip=[(legs[0].hip[0]+legs[1].hip[0])/2,legs[0].hip[1]];
-  const shoulder=arc(hip,-.277,-dip*.58-(m===0 ? .07:0));
+  const shoulder=arc(hip,-.277,-dip*.58-(m===0 ? .07:0)-bend*.38);
   shoulder[1]+=breath*.6;
-  const head=add(shoulder,side ? .024:0,-.119);
+  const head=m===6?arc(shoulder,-.119,-bend*.38):add(shoulder,side ? .024:0,-.119);
   function leg({hip:b,knee,foot,lift,sign}){
     const far=side&&sign<0,ink=far?shadow:fabric;
     const ankle=lift?arc(knee,.237,-.065-.42*lift):foot;
@@ -152,16 +206,24 @@ function trainer(out,s,x,r,a) {
       fill(0x8893ed,thigh(.16,-.043),thigh(.28,-.022),thigh(.72,-.034));
       fill(mint,calf(.62,-.026),calf(.77,.02),calf(.83,.018),calf(.69,-.023));
     }
-    const shoe=(u,v)=>add(ankle,(side?1:sign*.64)*u-lift*v*.26,v+lift*u*.26);
+    // On a calf raise the shoe pivots on the toes: heel end rises with the
+    // ankle, toe end stays at floor level.
+    const shoe=(u,v)=>add(ankle,(side?1:sign*.64*(1-heel*.3))*u-lift*v*.26,
+      v+lift*u*.26+heel*u*.5);
     fill(far?0x768dac:0xecf4ff,shoe(-.024,-.02),shoe(.017,-.018),shoe(.048,.004),shoe(.096,.018),shoe(.101,.036),shoe(-.03,.037));
     fill(far?0x305568:mint,shoe(-.03,.025),shoe(.12,.026),shoe(.1,.042),shoe(-.032,.042));
     fill(ink[1],shoe(0,.001),shoe(.046,.013),shoe(.013,.016));
   }
   function arm(sign){
     const far=side&&sign<0,inks=far?shade:skin;
-    const b=add(shoulder,sign*(side ? .02:.102),.011);
+    // A side bend drops the shoulder on the bend side and lifts the other.
+    const b=add(shoulder,sign*(side ? .02:.102),.011+(m===6?sign*bend*.038:0));
     const swing=(legs[0].lift-legs[1].lift)*sign;
-    const angle=side ? .06+dip*1.39+swing*.91:sign*(.18+(m===2?2.72:m===3?1.39:0)*k);
+    // Side bends: the arm opposite the bend reaches up and over, the arm
+    // on the bend side slides down toward the thigh.
+    const reach=m===6?(sign*bend<0?Math.abs(bend)*3.05:-Math.abs(bend)*.5):
+      (m===2?2.72:m===3?1.39:m===4?.28:m===5?.35:0)*k;
+    const angle=side ? .06+dip*1.39+swing*.91:sign*(.18+reach);
     const elbow=arc(b,.152,angle);
     const lower=side?angle+(m===0?1.36:.16):angle+sign*.07;
     const wrist=arc(elbow,.142,lower);
@@ -178,7 +240,7 @@ function trainer(out,s,x,r,a) {
     oval(inks[1],add(arc(wrist,.026,lower),.013*Math.cos(lower),-.013*Math.sin(lower)),.009,.013);
   }
   oval(0x06102a,[0,1.005],.24,.02);
-  for(const l of legs)if(!l.lift)oval(0x39647b,add(l.foot,.028,.049),.105,.008);
+  for(const l of legs)if(!l.lift)oval(0x39647b,add(l.foot,m===4?l.sign*.035:.028,.049+l.air),.105,.008);
   // Hair has a small phase lag as the head rises and falls.
   const tie=add(head,-.049,-.036);
   contour(tie,add(tie,-.08+.012*Math.sin(cycle*6.28),.138-.035*ease(cycle-.1)),
@@ -228,33 +290,6 @@ function encouragement(s) {
   if(p.seconds<=4)return 'Last few seconds. Your pace.';
   if(p.seconds===Math.ceil(s.course.work/2))return 'Halfway through this interval!';
   return ['Smooth and steady','Make each movement count','Stay in your rhythm','You’ve got this'][Math.floor(s.time/5)%4];
-}
-function athlete(out,j,x,y,size,aspect,ink) {
-  const point=i=>[x+j[i].x*size/aspect,y+j[i].y*size];
-  const faces=[];
-  const color=parseInt(ink.slice(1),16);
-  for(const [i,k] of [[11,13],[13,15],[12,14],[14,16],[23,25],[25,27],[24,26],[26,28]]) {
-    if(!j[i]||!j[k])continue;
-    const [a,b]=point(i),[c,d]=point(k),theta=Math.atan2(d-b,(c-a)*aspect);
-    const w=(i>=23?.036:.026)*size,dx=Math.sin(theta)*w/aspect,dy=Math.cos(theta)*w;
-    faces.push([i>=23?0x92baff:color,a-dx,b+dy,a+dx,b-dy,c+dx,d-dy,c-dx,d+dy]);
-  }
-  if(j[23]&&j[24])faces.push([color,...point(11),...point(12),...point(24),...point(23)]);
-  out.push({type:'mesh',x:0,y:0,faces});
-  j.forEach((p,i)=>{
-    if(!p)return;
-    const [x,y]=point(i);
-    out.push({type:'circle',x,y,radius:size*(i===0?.078:.031),color:i===0?'#ffcf9c':i>22?blue:ink});
-  });
-}
-function normalized(j) {
-  const ids=[0,11,12,13,14,15,16,23,24,25,26,27,28].filter(i=>j[i]);
-  const xs=ids.map(i=>j[i].x),ys=ids.map(i=>j[i].y);
-  const left=Math.min(...xs),right=Math.max(...xs),top=Math.min(...ys);
-  const scale=Math.max(.2,Math.max(...ys)-top,(right-left)*.9);
-  const points=[];
-  for(const i of ids)points[i]={x:(j[i].x-(left+right)/2)/scale,y:(j[i].y-top)/scale};
-  return points;
 }
 // One speaker per session. Re-evaluate corrections from the current frame
 // instead of queuing advice that might no longer apply.
@@ -308,7 +343,7 @@ function announcer() {
 
 export default {
   announcer,
-  title:'Tempo Circuit',courses,bodyTracking:true,decorations:false,
+  title:'Tempo Circuit',courses,bodyTracking:true,handTracking:'none',decorations:false,
   description:'Interval training for one or two. Match the coach and complete controlled reps.',
   instructions:'Warm up first. Stand far enough back to show your feet. For two players, stand side by side and stretch both arms out to calibrate.',
   background:['#09152c','#123d47'],duration:duration(courses[0]),
@@ -320,7 +355,7 @@ export default {
   },
   create(random,settings) {
     const {course,guided}=settings||this.configure();
-    const s={score:0,course,guided,counts:[0,0,0,0],time:0,cue:''};
+    const s={score:0,course,guided,counts:moves.map(()=>0),time:0,cue:''};
     resetRep(s);s.stage=interval(s,duration(course));return s;
   },
   update(s,{dt,remaining,pose}) {
@@ -333,7 +368,7 @@ export default {
   draw(s,{aspect:a}) {
     const out=[],p=s.stage,c=s.course,m=p.move,ink=p.rest?gold:mint;
     const text=(y,size,str,color)=>out.push(label(.5,y,Math.min(size,a*1.55/Math.max(1,str.length)),str,color));
-    const r=Math.min(.221,a*.29),dual=!!s.pose,center=dual ? .27 : .5;
+    const r=Math.min(.221,a*.29),dual=!s.guided,center=dual ? .27 : .5;
     text(.065,.036,(p.prep?'GET READY':p.rest?'RECOVER':'WORK')+'   /   ROUND '+(1+Math.floor(p.index/c.order.length))+' OF '+c.rounds,ink);
     text(.158,.074,p.rest?'Rest':moves[m]);
     const pulse=(1+Math.cos(s.time*4*Math.PI))/2;
@@ -351,7 +386,11 @@ export default {
       }
     }
     if(dual) {
-      athlete(out,normalized(s.pose.joints),.73,.478-r*.74,r*1.48,a,blue);
+      // The user's side is a camera panel, always in the same place: the
+      // local feed where the receiver has one, a consistent skeleton where
+      // only landmarks cross the network. No model that flickers in and out.
+      out.push({type:'camera',x:.73,y:.478,width:.44,height:.56,
+        joints:s.pose ? s.pose.joints.map(j => j ? [j.image.x,j.image.y] : null) : []});
       for(const [x,name] of [[.27,'COACH'],[.73,'YOU']])out.push(label(x,.736,Math.min(.031,a*.06),name,blue));
     }
     // Complete a five-rep chain to light all five stars.

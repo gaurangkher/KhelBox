@@ -35,3 +35,28 @@
 .tempo-card {display:block;min-height:0;margin-top:18px;background:#203a49}
 .wellness-mode.tempo .title>div:first-child {display:none}
 #tempoWellnessTitle {margin:0}
+
+/* Mobility, Balance, Breathing activities and the fuller catalog. */
+.mobility-card,.balance-card,.breathing-card{margin-top:16px}
+.mobility-card .activity-art{background:#122e2a}
+.balance-card .activity-art{background:#142c33}
+.breathing-card .activity-art{background:#1a2c3a}
+.tempo-card{display:grid;grid-template-columns:minmax(180px,.85fr) 1.15fr}
+.tempo-card .activity-art{background:#10222e}
+@media(max-width:580px){.tempo-card{grid-template-columns:1fr}}
+.wellness-bar{display:block;width:100%;height:12px;accent-color:#b7ef92;margin:20px 0}
+.sun-paces{grid-template-columns:repeat(3,1fr)}
+.sun-pace-title{margin-top:20px}
+.pace-card,.length-card{min-height:110px}
+.breathing-lengths{grid-template-columns:repeat(3,1fr)}
+@media(max-width:600px){.sun-paces,.breathing-lengths{grid-template-columns:1fr}}
+.breathing-stage{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:stretch}
+.breathing-pacer-wrap{display:grid;place-items:center;background:radial-gradient(circle at 50% 42%,#1d4038,#0e2824 72%);border:1px solid #739b7655;border-radius:20px;min-height:280px;overflow:hidden}
+.breathing-pacer{--breath:0;width:min(46vw,230px);aspect-ratio:1;border-radius:50%;
+ background:radial-gradient(circle at 38% 34%,#eaffd9,#9fe8a8 45%,#4d9a72 78%,#2c6b4f);
+ box-shadow:0 0 60px #9fe8a855,0 18px 44px #0006;
+ transform:scale(calc(.58 + var(--breath)*.42));
+ opacity:calc(.72 + var(--breath)*.28)}
+.breathing-guide-view canvas{aspect-ratio:4/3}
+@media(max-width:600px){.breathing-stage{grid-template-columns:1fr}.breathing-pacer-wrap{min-height:210px}}
+@media(prefers-reduced-motion:reduce){.breathing-pacer{transition:none}}

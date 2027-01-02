@@ -10,7 +10,7 @@ On Apple TV, connect the phone hub, point left or right to move focus, then rais
 
 ## Practice yoga
 
-Run `npm run dev`, open [KhelBox](http://127.0.0.1:8080/), and select **Wellness**. Choose Yoga Coach for a guided standing session or Surya Namaskar for a one- or two-round flow. Both show an animated instructor and support camera coaching and camera-free follow-along. Select Tempo Circuit in the same Wellness library for an interval workout. [Wellness guide](WELLNESS.md)
+Run `npm run dev`, open [KhelBox](http://127.0.0.1:8080/), and select **Wellness**. Choose Yoga Coach (five standing sessions), Surya Namaskar (one, two or four rounds, with a follow-along pace), Mobility & Stretch, Balance Practice, or Breathing & Relax (paced breathing, no camera). Every activity shows the animated instructor demonstrating it and supports camera coaching where relevant plus camera-free follow-along. Select Tempo Circuit in the same Wellness library for an interval workout. [Wellness guide](WELLNESS.md)
 
 ## Train with Tempo Circuit
 
@@ -22,6 +22,8 @@ Run `npm run dev` and open [Tempo Circuit](http://127.0.0.1:8080/#tempo-circuit)
 | Low impact | 20s / 25s | Side reaches, alternating knee lifts, overhead reaches | 2 |
 | Leg endurance | 35s / 25s | Squats and knee drives | 4 |
 | Arms only | 25s / 20s | Overhead and side reaches | 3 |
+| Gentle mobility | 20s / 25s | Side bends, calf raises, side steps, side reaches | 2 |
+| Steady strength | 30s / 20s | Calf raises, squats, side steps, side bends | 3 |
 
 Choose **Train with camera** and face the camera. Leave room to extend both arms without touching another person. Keep feet visible for leg exercises. For a shared workout, stand side by side, select **Calibrate arms** and both stretch your arms out until **Two players ready** appears. Select **Play together** and stay on your sides. Both players follow the same clock and get separate feedback. Five counted reps light up the five stars. The final score combines both players’ reps.
 
@@ -65,7 +67,7 @@ The camera estimates body-relative depth. It cannot measure your absolute positi
 
 ## Play Sky Harvest
 
-Run `npm run dev` and open [Sky Harvest](http://127.0.0.1:8080/#sky-harvest). Select **Start camera**, stretch both arms sideways, then choose **Calibrate arms** and **Play**. Sweep both hands through flying fruit. Mint and gold trails show the path of each hand. Reach toward the camera as you sweep to widen a cut. Wrist tracking keeps working when the camera loses sight of your fingers. You can also choose **Touch / mouse** to swipe without a camera.
+Run `npm run dev` and open [Sky Harvest](http://127.0.0.1:8080/#sky-harvest). Select **Start camera**, stretch both arms sideways, then choose **Calibrate arms** and **Play**. Sweep both hands through flying watermelon, oranges, strawberries, apples, lemons and peaches. Mint and gold trails show the path of each hand. Reach toward the camera as you sweep to widen a cut. Wrist tracking keeps working when the camera loses sight of your fingers. You can also choose **Touch / mouse** to swipe without a camera.
 
 Quick back-and-forth sweeps count even when you return to your starting position between screen updates. The game steadies small movements separately for each palm and wrist. On supported browsers and desktop builds, a background worker runs the camera models. Solo rounds focus on one body and two hands. Reset the round and recalibrate to add a second player.
 
@@ -132,6 +134,10 @@ From the project root, run `python3 demo.py` and open http://127.0.0.1:8080/ on 
 - Native Apple TV prototype: On Mac with recent Xcode and tvOS SDK, install XcodeGen (`brew install xcodegen`), then `cd tvos && xcodegen generate && open KhelBoxTV.xcodeproj`. Select your signing team and a unique bundle ID if needed. Pair the Apple TV with Xcode via Devices and Simulators and run on it. Enter the complete phone session address (including the session key) in the Apple TV app using the remote or Apple TV keyboard. Allow local network access when prompted. Select **Next game** between rounds. The receiver runs the shared game code locally and draws it with SwiftUI. Manual pairing in this milestone. Requires Apple signing/provisioning and compatible tvOS.
 - Keep the phone app foregrounded and display on same local network. Stop hub when done.
 
+## Navigate by motion
+
+Once the camera or hub is tracking, your right wrist drives a cursor over the whole interface: hold it over any button for about a second to press it, and hold it over a dropdown (game, course, rounds) to open a dwell-friendly picker. Mid-round the dwell is longer so gameplay sweeps cannot trigger controls. Mouse, touch and the Apple TV remote keep working exactly as before; on Apple TV, point left or right to move focus and hold a hand raised to press.
+
 ## Play solo or with a second player
 
 Choose a game and start the camera or connect to a phone hub. Select **Calibrate arms** (**Calibrate** on Apple TV) and extend both arms horizontally with shoulders and wrists visible.
@@ -143,7 +149,7 @@ Choose a game and start the camera or connect to a phone hub. Select **Calibrate
 In Star Garden, hold either hand over a seed for 120 ms to earn ten points. In Meteor Catch, touch falling meteors to earn five points each.
 
 ## Performance and privacy
-- Snapdragon 845: MediaPipe runs on CPU with limits of two bodies and four hands, 640×480 camera analysis target, latest-frame backpressure. Actual FPS/latency is unmeasured on this hardware.
+- MediaPipe tries the GPU delegate first on web, Android and iOS, falls back to CPU if it fails, and before the first round times 24 frames: if the GPU median is over 28 ms it trials the CPU and keeps the faster delegate. The readout shows the delegate in use. Calibration searches for two players with pose only; a round locks capacity to the calibrated players (solo: one body, two hands) and runs the hand model only for games that read fingers or palms — pinch games at half rate. Web and Android request 512×384 at up to 60 fps (the models work on 224/256px crops); iPhone prefers a 640×480 60 fps format. Latest-frame backpressure everywhere. On top of that: the pose result publishes before the hand model finishes (fingers refine it), wrist lanes run through a One Euro filter and extrapolate to render time (50 ms cap), hub receivers get frames pushed over server-sent events with polling as fallback, and readouts split pose/hand milliseconds with true frame age. Between inferences, Lucas-Kanade optical flow tracks the wrist patches at camera rate (web worker; second analysis stream on Android, second capture output on iPhone, both optional if the device rejects them), seeded by each model result. Actual FPS/latency on the Snapdragon 845 target is still unmeasured on hardware.
 - Receiver draws independently of tracking. The phone serves the latest landmark data as JSON. Receivers poll up to about 30 times per second and ignore duplicate frames. The hub can send 33 landmarks per body and 21 per hand, including image coordinates, estimated 3D positions, confidence, FPS and frame age. Version 1 keeps `points` and optional `secondPoints`. Older receivers can ignore the new fields. The phone never sends camera frames. No accounts, telemetry, microphone, or cloud inference. The session URL has a random token regenerated on each Start; HTTP is plaintext and not intended for public/untrusted networks. Do not port-forward the hub.
 - The [build checks](TEST-RESULTS.md) cover compilation and packaging. Camera tracking and TV pairing still need device testing. Gradle fetches the third-party tracking models and dependencies at build time. See the [official MediaPipe sample](https://github.com/google-ai-edge/mediapipe-samples/tree/main/examples/pose_landmarker/android).
 - Do not leave an aged phone charging unattended if it is swelling, overheating or damaged.

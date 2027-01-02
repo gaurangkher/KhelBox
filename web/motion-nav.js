@@ -103,7 +103,7 @@ const motionNav=(()=>{
     }
     if(!target){scrollAtEdge(node,dt);return}
     if(activated)return;
-    const progress=clamp((now-since)/(round?.playing||yogaRun||sunRun?1400:900),0,1);
+    const progress=clamp((now-since)/(round?.playing||(typeof wellnessRunActive==='function'&&wellnessRunActive())?1400:900),0,1);
     cursor.style.setProperty('--dwell',progress);
     if(progress===1){
       activated=true;

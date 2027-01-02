@@ -9,14 +9,39 @@ targets:
     platform: tvOS
     sources:
       - KhelBoxTV.swift
+      - GameCanvas.swift
+      - FruitCanvas.swift
+      - CameraCanvas.swift
       - Arcade.swift
       - path: ../web/tempo.mp3
         buildPhase: resources
       - path: arcade.js
         buildPhase: resources
+    preBuildScripts:
+      - name: Typecheck for CI annotations
+        script: |
+          set +e
+          xcrun swiftc -typecheck -sdk "$SDKROOT" -target arm64-apple-tvos16.0-simulator "$SRCROOT/KhelBoxTV.swift" "$SRCROOT/GameCanvas.swift" "$SRCROOT/FruitCanvas.swift" "$SRCROOT/CameraCanvas.swift" "$SRCROOT/Arcade.swift" > /tmp/khelbox-typecheck.log 2>&1
+          echo "::error::typecheck exit: $?"
+          for f in KhelBoxTV.swift GameCanvas.swift FruitCanvas.swift CameraCanvas.swift Arcade.swift; do
+            others=""
+            for g in KhelBoxTV.swift GameCanvas.swift FruitCanvas.swift CameraCanvas.swift Arcade.swift; do
+              if [ "$g" != "$f" ]; then others="$others $SRCROOT/$g"; fi
+            done
+            xcrun swiftc -c -Onone -sdk "$SDKROOT" -target arm64-apple-tvos16.0-simulator -primary-file "$SRCROOT/$f" $others -o "/tmp/$f.o" > "/tmp/$f.log" 2>&1
+            echo "::error::compile $f exit: $?"
+            if [ "$f" = "Arcade.swift" ]; then tail -n 3 "/tmp/$f.log" | while IFS= read -r line; do echo "::error::log: $line"; done; fi
+          done
+          exit 0
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.khelbox.tv
         SWIFT_VERSION: "5.0"
+        SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+        SWIFT_COMPILATION_MODE: incremental
         INFOPLIST_FILE: Info.plist
         GENERATE_INFOPLIST_FILE: NO
+      configs:
+        Release:
+          SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+          SWIFT_COMPILATION_MODE: incremental

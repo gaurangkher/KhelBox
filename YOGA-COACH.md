@@ -1,4 +1,4 @@
-# KhelBox Yoga Coach — first milestone
+# KhelBox Yoga Coach
 
 An original, noncompetitive, instructor-led standing yoga experience. It shares the existing web/iOS camera infrastructure and does not use third-party yoga videos, scripts or music.
 
@@ -16,14 +16,17 @@ Open http://localhost:8081, select Wellness → Yoga Coach, select a session, an
 The build packages the shared page for web, iPhone, and the Android receiver. The Android offline touch page offers camera-free practice.
 
 ## Sessions
-- Daily reset: 4 steps (~2 minutes)
-- Morning mobility: 7 steps (~3.5 minutes)
-- Standing foundations: 7 steps (~3 minutes)
+- Daily reset: 4 poses (~2 minutes)
+- Morning mobility: 7 poses (~3.5 minutes)
+- Standing foundations: 7 poses (~3 minutes), Warrior II on both sides
+- Wake-up flow: 7 poses (~3.5 minutes), reach/prayer/fold
+- Evening wind-down: 5 longer holds (~3 minutes)
+- Session cards are generated from `YOGA_SESSIONS` in `web/yoga-engine.js`; add a session there and it appears in the UI.
 - Each step has a four-second instruction period, an illustrated pose reference, optional voice cues, and a timed hold. Full-body tracking must be available before the hold starts and while it counts down.
 - Pause, resume, skip, end and switch back to Star Garden. Alignment is never required to progress. Follow-along mode does not generate a form score.
 
 ## Coaching
-Five pose targets: Mountain, Cactus arms, Five-point star, Warrior II screen left and screen right. The engine checks confidence, framing, 2D torso alignment, arm placement, stance and approximate knee angles using the normalized 33-slot landmarks from the existing motion engine. The actual camera aspect ratio corrects for non-square pixels in normalized coordinate space; legacy frames fall back to 4:3. The guide is conceptual rather than a professional anatomical rendering. Warrior labels refer to the visible screen side so a mirrored user can follow them. Feedback is debounced and only one text correction is surfaced at a time. Speech uses device speech synthesis if available; users may turn it off.
+Eight pose targets: Mountain, Cactus arms, Five-point star, Warrior II screen left and screen right, Prayer, Overhead reach, and Standing forward fold (front-view; the fold gets its own framing check because the torso foreshortens). The engine checks confidence, framing, 2D torso alignment, arm placement, stance and approximate knee angles using the normalized 33-slot landmarks from the existing motion engine. The actual camera aspect ratio corrects for non-square pixels in normalized coordinate space; legacy frames fall back to 4:3. The guide is conceptual rather than a professional anatomical rendering. Warrior labels refer to the visible screen side so a mirrored user can follow them. Feedback is debounced and only one text correction is surfaced at a time. Speech uses device speech synthesis if available; users may turn it off.
 
 2D estimates cannot establish foot rotation, weight distribution, joint loading, depth, pain, or safe range of motion. There is no personalized clinical instruction or injury assessment. Begin gently, use stable support as needed, and stop if pain or dizziness occurs. One person should stand in view; existing tracking selects one body and does not reliably distinguish multiple people.
 
