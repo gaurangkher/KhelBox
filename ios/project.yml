@@ -24,6 +24,17 @@ targets:
         buildPhase: resources
       - path: Resources/Assets.xcassets
         buildPhase: resources
+    preBuildScripts:
+      - name: Typecheck for CI annotations
+        script: |
+          set +e
+          PRODS=$(dirname "$BUILT_PRODUCTS_DIR")
+          SWIFTC="$TOOLCHAIN_DIR/usr/bin/swiftc"
+          [ -x "$SWIFTC" ] || SWIFTC=$(xcrun --find swiftc)
+          echo "::error::typecheck toolchain: $SWIFTC sdk: $SDKROOT prods: $PRODS"
+          "$SWIFTC" -typecheck -sdk "$SDKROOT" -target arm64-apple-ios16.0-simulator -F "$BUILT_PRODUCTS_DIR" -F "$PRODS/Release-iphonesimulator" "$SRCROOT/Sources/KhelBox.swift" > /tmp/khelbox-ios-typecheck.log 2>&1
+          grep -E "error:" /tmp/khelbox-ios-typecheck.log | head -n 25 | while IFS= read -r line; do echo "::error::$line"; done
+          exit 0
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.khelbox.ios

@@ -9,7 +9,7 @@ export default {
   title: 'Star Garden',
   description: 'Reach for glowing seeds. Grow your garden.',
   instructions: 'Hold a hand, finger or mouse over each glowing seed.',
-  duration: 45,
+  duration: 45, handTracking: 'none',
   background: ['#32634c', '#102b2a'],
 
   create(random) {

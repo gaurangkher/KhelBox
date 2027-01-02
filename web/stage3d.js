@@ -41,9 +41,12 @@ export const stage3D = (() => {
     return {vertices,faces};
   }
   const models=[harvest3D.whole,harvest3D.halves].map((fruit,half)=>[
-    ...fruit,...[0,1,2].map(kind=>solid(kind,half))
+    ...fruit.slice(0,3),...[0,1,2].map(kind=>solid(kind,half))
   ]);
-  const mesh=(view,o,custom=[])=>o.kind>=6 ? view.mesh(custom[o.kind-6],o,true) : view.mesh(models[o.cut?1:0][o.kind],o);
+  const mesh=(view,o,custom=[])=>{
+    if(o.kind<3){const t=view.project(o);return {type:'fruit',kind:o.kind,cut:!!o.cut,x:t.x,y:t.y,radius:t.radius,rotation:o.roll||0}}
+    return o.kind>=6 ? view.mesh(custom[o.kind-6],o,true) : view.mesh(models[o.cut?1:0][o.kind],o);
+  };
   const gravity=p=>.75+p.gravity*.24;
   const actionFor=(p,o)=>o.rule===6?p.action:o.rule;
   const height=o=>o.y/64;
@@ -103,6 +106,7 @@ export const stage3D = (() => {
     return {
       id,title:p.title,duration:p.duration,background,decorations:false,hasModels:!!p.models?.length,
       smoothSwipes:rules.has(1),bodyTracking:body,
+      handTracking:rules.has(3)?'pinch':rules.has(1)?'palm':'none',
       description:'3D · '+[...rules].map(i=>actions[i]).join(' + ')+(hazard?' · Avoid red rings':''),
       instructions:[...rules].map(i=>cues[i]+'.').join(' ')+(hazard?' Avoid red rings.':'')+
         (p.combo?' Chain hits for bonuses.':'')+' Practice with touch or mouse.',

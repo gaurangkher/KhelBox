@@ -433,7 +433,7 @@ function drawFlight(s,view,menu=false) {
   return out;
 }
 export default {
-  title:'Ion Drift',duration:180,roaming:true,bodyTracking:true,decorations:false,
+  title:'Ion Drift',duration:180,roaming:true,bodyTracking:true,handTracking:'none',decorations:false,
   background:['#090c25','#ec7496'],
   description:'Race the eclipse. Restore three relays and escape through the Ark Gate.',
   instructions:'Raise a hand to shoulder level for takeoff, both to boost. Reach overhead to climb, lean to steer and squat to descend and brake.',

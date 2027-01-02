@@ -1,6 +1,6 @@
 // A sunset orchard. Sweep through the harvest before it falls into the valley.
 import {harvest3D} from '../web/harvest.js';
-const {whole, halves, valley, splitFruit, slicePaths, drawEffects} = harvest3D;
+const {valley, splitFruit, slicePaths, drawEffects} = harvest3D;
 
 const gravity = 1.95;
 function launch(state, random) {
@@ -9,7 +9,7 @@ function launch(state, random) {
     const lane = i/(count-1);
     const from = .09 + lane*.82 + (random()-.5)*.09;
     state.objects.push({
-      kind: (state.wave+i)%3, x: from, y: 1.17 + i*.08, z: .32 + random()*.22,
+      kind: (state.wave+i)%6, x: from, y: 1.17 + i*.08, z: .32 + random()*.22,
       vx: (.5-from)*.55 + (random()-.5)*.15, vy: -1.73 - random()*.2, vz: -.34,
       radius: .112, pitch: -.35, yaw: i, roll: lane-.5, spin: 1.3 + random()*1.7
     });
@@ -35,7 +35,7 @@ export default {
   instructions: 'Sweep either hand or both through the fruit. Reach forward for a wider cut. You can also swipe with touch or mouse.',
   background: ['#6746ac', '#ff9775'],
   decorations: false,
-  smoothSwipes: true,
+  smoothSwipes: true, handTracking: 'palm',
   duration: 45,
 
   create(random) {
@@ -84,8 +84,9 @@ export default {
     const shapes = valley(state.time, view.aspect);
     const ordered = [...state.objects].sort((a,b) => b.z-a.z);
     for (const obj of ordered) {
-      const mesh = view.mesh((obj.cut ? halves : whole)[obj.kind], obj);
-      shapes.push(mesh);
+      const target = view.project(obj);
+      shapes.push({type:'fruit', kind:obj.kind, cut:!!obj.cut,
+        x:target.x, y:target.y, radius:target.radius, rotation:obj.roll});
     }
     drawEffects(state, view, shapes);
     return shapes;

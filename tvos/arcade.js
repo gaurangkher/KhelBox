@@ -35,7 +35,7 @@ function view3D(aspect) {
       const light = Math.max(0, (-.46*nx - .71*ny - .53*nz)/norm);
       const gloss = Math.max(0, (-.26*nx - .42*ny - .87*nz)/norm) ** 28;
       const channel = (value, ambient) =>
-        Math.min(255, Math.round(value*(.56 + .57*light) + ambient*(1-light) + 105*gloss));
+        Math.min(255, Math.round(value*(.62 + .48*light) + ambient*(1-light) + 42*gloss));
       const color = channel(rgb>>16, 8)*65536 + channel((rgb>>8)&255, 3)*256 + channel(rgb&255, 23);
       const polygon = [color];
       let depth = 0;
@@ -168,59 +168,157 @@ function playerPose({points, fingers}, bounds) {
 const harvest3D = (() => {
   const tau = 2 * Math.PI;
   const fruits = [
-    {peel: 0x60cc52, stripe: 0x23895a, pulp: 0xfc4061, pith: 0xe6ffb7, juice: '#ff6b8a'},
-    {peel: 0xff8c17, stripe: 0xffad21, pulp: 0xffab1c, pith: 0xffefad, juice: '#ffbc28'},
-    {peel: 0xf32d56, stripe: 0xfc4250, pulp: 0xffdf90, pith: 0xffb453, juice: '#ff6481'}
+    {peel: 0x4da843, stripe: 0x1e6b3a, pulp: 0xf43f5e, pith: 0xe8f7c8, juice: '#ff6b8a'},
+    {peel: 0xf07d0a, stripe: 0xff9e1b, pulp: 0xffa51f, pith: 0xfff0c0, juice: '#ffbc28'},
+    {peel: 0xd92344, stripe: 0xf43f5e, pulp: 0xffd9d2, pith: 0xffb3a0, juice: '#ff6481'},
+    {peel: 0xc22430, stripe: 0xe8452c, pulp: 0xfff3d6, pith: 0xf7e3ac, juice: '#ffd9a0'},
+    {peel: 0xf2c618, stripe: 0xffd93b, pulp: 0xffe873, pith: 0xfff6c8, juice: '#ffe873'},
+    {peel: 0xff9e5e, stripe: 0xf96d6d, pulp: 0xffc46b, pith: 0xffe0b3, juice: '#ffb26b'}
   ];
+  const shade = (rgb, f) => {
+    const c = v => Math.max(0, Math.min(255, Math.round(v * f)));
+    return c(rgb >> 16) * 65536 + c((rgb >> 8) & 255) * 256 + c(rgb & 255);
+  };
+  const mix = (a, b, t) => {
+    const c = shift => Math.round(((a >> shift) & 255) * (1 - t) + ((b >> shift) & 255) * t);
+    return c(16) * 65536 + c(8) * 256 + c(0);
+  };
+  // Deterministic per-face variation so peel reads as texture, not flat fill.
+  const hash = (i, j, kind) => {
+    let n = (i * 374761393 + j * 668265263 + kind * 974634211) >>> 0;
+    n = (n ^ (n >> 13)) * 1274126177 >>> 0;
+    return ((n ^ (n >> 16)) >>> 0) / 4294967296;
+  };
 
-  // Revolve the rind around Y. Cut pieces start with concentric rings of exposed flesh.
+  // Revolve the rind around Y with a per-fruit profile. Cut pieces start
+  // with concentric rings of exposed flesh, segment walls and seeds.
   function fruitModel(kind, cut) {
     const palette = fruits[kind];
     const vertices = [], faces = [];
-    const sides = 16;
+    const sides = 22, steps = 11;
     function ring(y, width, paint) {
       const base = vertices.length;
       for (let i = 0; i < sides; i++) {
-        const angle = i*tau/sides;
-        vertices.push([Math.cos(angle)*width, y, Math.sin(angle)*width]);
+        const angle = i * tau / sides;
+        vertices.push([Math.cos(angle) * width, y, Math.sin(angle) * width]);
       }
       if (!base) return;
       for (let i = 0; i < sides; i++) {
-        const a = base + i, b = base + (i+1)%sides;
+        const a = base + i, b = base + (i + 1) % sides;
         const color = typeof paint === 'function' ? paint(i) : paint;
-        faces.push(width === 0 ? [color, a-sides, a, b-sides] : [color, a-sides, a, b, b-sides]);
+        faces.push(width === 0 ? [color, a - sides, a, b - sides]
+          : [color, a - sides, a, b, b - sides]);
       }
     }
+    function profile(t) {
+      // t: 0 at the top pole (y negative is up), 1 at the bottom.
+      const s = Math.sin(t * Math.PI), c = -Math.cos(t * Math.PI);
+      switch (kind) {
+        case 2: // strawberry: pointed bottom, broad shoulders
+          return [-.75 + t * 1.7, Math.pow(Math.sin(Math.PI * (.14 + .86 * t)), .8)];
+        case 4: // lemon: pointed ends
+          return [c * 1.12, Math.pow(s, 1.35)];
+        case 3: // apple: dimpled top, wider shoulders
+          return [c * .92 + .08 * Math.exp(-(t ** 2) / .004),
+            s * (1 + .07 * Math.sin(t * Math.PI * .9))];
+        case 5: // peach: soft sphere with a crease handled in paint
+          return [c * .96, s * .98];
+        case 0: // watermelon: elongated
+          return [c * 1.08, s * .94];
+        default: // orange: near sphere, slightly flattened
+          return [c * .94, s];
+      }
+    }
+    function peelPaint(j) {
+      return i => {
+        const angle = i / sides, grain = .96 + hash(i, j, kind) * .08;
+        switch (kind) {
+          case 0: { // wavy dark stripes over green
+            const stripe = Math.sin(angle * tau * 7 + Math.sin(j * .7) * .8) > .25;
+            return shade(stripe ? palette.stripe : palette.peel, grain);
+          }
+          case 1: // dimpled orange peel
+            return shade(hash(i, j, 9) < .1 ? 0xe06f08 : palette.peel, grain);
+          case 2: // strawberry shading toward the tip
+            return shade(mix(palette.peel, 0xff7a59, j / steps * .35), grain);
+          case 3: // apple blush
+            return shade(mix(palette.peel, palette.stripe,
+              .5 + .5 * Math.sin(angle * tau + 1.2)), grain);
+          case 4:
+            return shade(hash(i, j, 9) < .1 ? 0xe0ae0e : palette.peel, grain);
+          default: { // peach blush + crease
+            const crease = Math.abs(((angle + .5) % 1) - .5) > .47 ? .82 : 1;
+            return shade(mix(palette.peel, palette.stripe,
+              .5 + .5 * Math.cos(angle * tau)), grain * crease);
+          }
+        }
+      };
+    }
     if (cut) {
-      ring(-.025, 0);
-      ring(-.022, .19, palette.pith);
-      ring(-.016, .68, i => kind === 1 && i%2 ? 0xffcd49 : palette.pulp);
-      ring(-.01, .89, palette.pulp);
+      ring(-.03, 0);
+      ring(-.027, .16, palette.pith);
+      ring(-.02, .62, i => shade(palette.pulp, .94 + hash(i, 3, kind) * .12));
+      ring(-.012, .88, i => shade(palette.pulp, .97 + hash(i, 5, kind) * .08));
       ring(0, 1, palette.pith);
-      if (kind !== 1) {
-        for (let i = 0; i < 6; i++) {
-          const a = i*tau/6, x = Math.cos(a), z = Math.sin(a), n = vertices.length;
-          const r = kind === 0 ? .56 : .32;
-          vertices.push([x*(r-.1),-.03,z*(r-.1)], [x*r+z*.06,-.03,z*r-x*.06],
-            [x*(r+.085),-.03,z*(r+.085)], [x*r-z*.06,-.03,z*r+x*.06]);
-          faces.push([0x421f34,n,n+1,n+2,n+3]);
+      // Segment walls for citrus, seeds/pit for the rest.
+      if (kind === 1 || kind === 4) {
+        for (let k = 0; k < 8; k++) {
+          const a = k * tau / 8, n = vertices.length;
+          vertices.push([Math.cos(a) * .12, -.032, Math.sin(a) * .12],
+            [Math.cos(a + .045) * .12, -.032, Math.sin(a + .045) * .12],
+            [Math.cos(a + .045) * .9, -.032, Math.sin(a + .045) * .9],
+            [Math.cos(a) * .9, -.032, Math.sin(a) * .9]);
+          faces.push([palette.pith, n, n + 1, n + 2, n + 3], [palette.pith, n + 3, n + 2, n + 1, n]);
+        }
+      } else if (kind === 5) {
+        const n = vertices.length;
+        for (let i = 0; i < 10; i++) {
+          const a = i * tau / 10;
+          vertices.push([Math.cos(a) * .3, -.034, Math.sin(a) * .24]);
+        }
+        const pit = Array.from({length: 10}, (_, i) => n + i);
+        faces.push([0x8a4b2a, ...pit], [0x8a4b2a, ...pit.reverse()]);
+      } else {
+        const count = kind === 0 ? 9 : 6, r = kind === 0 ? .55 : .34;
+        for (let k = 0; k < count; k++) {
+          const a = k * tau / count + .3, x = Math.cos(a), z = Math.sin(a), n = vertices.length;
+          vertices.push([x * (r - .09), -.034, z * (r - .09)],
+            [x * r + z * .05, -.034, z * r - x * .05],
+            [x * (r + .08), -.034, z * (r + .08)],
+            [x * r - z * .05, -.034, z * r + x * .05]);
+          const seedColor = kind === 3 ? 0x5b3418 : 0x2b1a22;
+          faces.push([seedColor, n, n + 1, n + 2, n + 3], [seedColor, n + 3, n + 2, n + 1, n]);
         }
       }
     }
-    for (let j = cut ? 5 : 0; j <= 8; j++) {
-      const t = j*Math.PI/8;
-      const y = kind === 2 ? [-.73,-.88,-.79,-.49,-.06,.34,.65,.82,.75][j] : -Math.cos(t);
-      const width = j === 8 ? 0 : Math.sin(t)*(kind === 2 ? 1-.16*Math.sin(t-Math.PI/2) : 1);
-      ring(y, width, i => (kind === 0 ? i%2 : i%5 === 0) ? palette.stripe : palette.peel);
+    for (let j = cut ? steps / 2 : 0; j <= steps; j++) {
+      const [y, width] = profile(j / steps);
+      ring(j === steps ? y : y, j === steps ? 0 : width, peelPaint(j));
+    }
+    // Strawberry seeds sit on the surface; calyx and stems finish the top.
+    if (!cut && kind === 2) {
+      for (let j = 3; j < steps - 2; j += 2) {
+        const [y, width] = profile(j / steps);
+        for (let i = j % 4; i < sides; i += 4) {
+          const a = i * tau / sides, n = vertices.length, r = width * 1.012;
+          vertices.push([Math.cos(a) * r, y - .045, Math.sin(a) * r],
+            [Math.cos(a + .05) * r, y, Math.sin(a + .05) * r],
+            [Math.cos(a) * r, y + .045, Math.sin(a) * r],
+            [Math.cos(a - .05) * r, y, Math.sin(a - .05) * r]);
+          faces.push([0xffe9a8, n, n + 1, n + 2, n + 3], [0xffe9a8, n + 3, n + 2, n + 1, n]);
+        }
+      }
     }
     if (!cut && kind !== 0) {
-      const n = vertices.length;
-      vertices.push([-.05,-.73,0],[.05,-.73,0],[.16,-1.28,0],[.08,-1.29,0],
-        [.08,-1.06,0],[.38,-1.4,.03],[.89,-1.39,0],[.56,-1.07,0],[.43,-1.19,-.18]);
-      const leaf = [[0x67392a,0,1,2,3],[0x43b94a,4,5,6,8],[0x97e747,4,8,6,7]];
-      for (const [color,...indices] of leaf) {
-        const face = indices.map(i => i+n);
-        faces.push([color,...face], [color,...face.reverse()]);
+      const top = profile(0)[0], n = vertices.length;
+      vertices.push([-.045, top - .04, 0], [.045, top - .04, 0],
+        [.13, top - .52, 0], [.07, top - .53, 0],
+        [.07, top - .3, 0], [.28, top - .54, .03],
+        [.58, top - .5, 0], [.4, top - .26, 0], [.3, top - .36, -.12]);
+      const leaf = [[0x5b3a1e, 0, 1, 2, 3], [0x2f9e44, 4, 5, 6, 8], [0x69db7c, 4, 8, 6, 7]];
+      for (const [color, ...indices] of leaf) {
+        const face = indices.map(i => i + n);
+        faces.push([color, ...face], [color, ...face.reverse()]);
       }
     }
     return {vertices, faces};
@@ -413,9 +511,12 @@ const stage3D = (() => {
     return {vertices,faces};
   }
   const models=[harvest3D.whole,harvest3D.halves].map((fruit,half)=>[
-    ...fruit,...[0,1,2].map(kind=>solid(kind,half))
+    ...fruit.slice(0,3),...[0,1,2].map(kind=>solid(kind,half))
   ]);
-  const mesh=(view,o,custom=[])=>o.kind>=6 ? view.mesh(custom[o.kind-6],o,true) : view.mesh(models[o.cut?1:0][o.kind],o);
+  const mesh=(view,o,custom=[])=>{
+    if(o.kind<3){const t=view.project(o);return {type:'fruit',kind:o.kind,cut:!!o.cut,x:t.x,y:t.y,radius:t.radius,rotation:o.roll||0}}
+    return o.kind>=6 ? view.mesh(custom[o.kind-6],o,true) : view.mesh(models[o.cut?1:0][o.kind],o);
+  };
   const gravity=p=>.75+p.gravity*.24;
   const actionFor=(p,o)=>o.rule===6?p.action:o.rule;
   const height=o=>o.y/64;
@@ -475,6 +576,7 @@ const stage3D = (() => {
     return {
       id,title:p.title,duration:p.duration,background,decorations:false,hasModels:!!p.models?.length,
       smoothSwipes:rules.has(1),bodyTracking:body,
+      handTracking:rules.has(3)?'pinch':rules.has(1)?'palm':'none',
       description:'3D · '+[...rules].map(i=>actions[i]).join(' + ')+(hazard?' · Avoid red rings':''),
       instructions:[...rules].map(i=>cues[i]+'.').join(' ')+(hazard?' Avoid red rings.':'')+
         (p.combo?' Chain hits for bonuses.':'')+' Practice with touch or mouse.',
@@ -688,6 +790,7 @@ const world3D=(()=>{
     return {
       id,title:p.title,duration:p.duration,background,decorations:false,roaming:true,
       bodyTracking:true,smoothSwipes:rules.has(1),
+      handTracking:rules.has(3)?'pinch':rules.has(1)?'palm':'none',
       description:'Explore • Collect all '+total+' treasures. Use arrows or WASD to move.',
       instructions:'Raise a hand to walk, lean to turn and squat to back up. Or use the arrows or WASD. '+
         (rules.size===1&&rules.has(0)?'Walk up to treasures.':'Get close and use the action above each treasure. Practice with touch or mouse.')+
@@ -1030,6 +1133,7 @@ function projectGame(id, code) {
   return {
     id, title:p.title, duration:p.duration, background:landscapes[p.scene].slice(0,2),
     decorations:false, smoothSwipes:p.action===1,
+    handTracking:p.action===3?'pinch':p.action===1?'palm':'none',
     description:action+' to score.'+(hazards?' Avoid red rings.':''),
     instructions:hint+(hazards?' Avoid targets with red rings.':'')+
       (p.action===1?' Swipe with a mouse or finger to practice.':' Use touch or mouse to practice.'),
@@ -1114,10 +1218,34 @@ function hands(points,cal){
   }));
 }
 
+// One Euro filter: heavy smoothing at rest, almost none when moving fast,
+// so jitter dies without the fixed lag of a plain low-pass. The filtered
+// derivative doubles as the velocity used for render-time extrapolation.
+function oneEuro(point, last, dt) {
+  if (!last || !(dt > 0)) { point.vx = 0; point.vy = 0; return point }
+  const alpha = cutoff => 1 / (1 + 1 / (2 * Math.PI * cutoff * dt));
+  const aD = alpha(1);
+  const dx = (point.x - last.x) / dt, dy = (point.y - last.y) / dt;
+  point.vx = (last.vx ?? 0) + aD * (dx - (last.vx ?? 0));
+  point.vy = (last.vy ?? 0) + aD * (dy - (last.vy ?? 0));
+  // Adapt on raw speed so a fast swipe passes immediately; the filtered
+  // derivative above is only for extrapolation.
+  const speed = Math.min(Math.hypot(dx, dy), 6);
+  let a = alpha(3 + 12 * speed);
+  // Sub-centimetre board movement is mostly landmark jitter; damp it hard.
+  const distance = Math.hypot(point.x - last.x, point.y - last.y);
+  if (distance < .01) a *= .25 + .75 * distance / .01;
+  // A genuine swipe crosses this in one sample; never make it wait.
+  if (distance > .06) a = 1;
+  point.x = last.x + a * (point.x - last.x);
+  point.y = last.y + a * (point.y - last.y);
+  return point;
+}
+
 // The camera can reorder detections every frame. Keep each score tied to a
 // calibrated side, including when only the player on the right is visible.
 function createTracker(onSample, onClear) {
-  let slots = [], poses = [];
+  let slots = [], poses = [], lastLanes = [], lastSampleMs = 0, velocities = [];
   function observe(first, second, learning = false, handPoints = [], aspect, sampleMs = Date.now()) {
     const bodies = [first, second]
       .filter(p => Array.isArray(p) && p.length >= 33 && valid(p[11]) && valid(p[12]))
@@ -1145,16 +1273,41 @@ function createTracker(onSample, onClear) {
       if (distance > .24 || slots.some(s => s !== slot && Math.abs(nearest.center - s.center) <= distance)) return null;
       return playerPose(nearest, slot.bounds);
     });
-    const lanes = poses.map(pose => [15,16].filter(id => pose?.joints[id]).map(id => {
+    const dt = lastSampleMs ? clamp((sampleMs - lastSampleMs) / 1000, 1/60, .3) : 0;
+    const lanes = poses.map((pose, index) => [15,16].filter(id => pose?.joints[id]).map(id => {
       const {x,y,z} = pose.joints[id];
-      return {id, x:clamp(x,0,1), y:clamp(y,0,1), z};
+      const point = {id, x:clamp(x,0,1), y:clamp(y,0,1), z};
+      // A stalled camera must not smear the first frame after the gap, and
+      // calibration poses must not seed the filter for the round.
+      const last = !learning && dt && dt < .3 ? lastLanes[index]?.find(q => q.id === id) : null;
+      if (last) { last.vx = velocities[index]?.[id]?.vx ?? 0; last.vy = velocities[index]?.[id]?.vy ?? 0 }
+      oneEuro(point, last, dt);
+      (velocities[index] ??= {})[id] = {vx:point.vx ?? 0, vy:point.vy ?? 0};
+      delete point.vx; delete point.vy;
+      return point;
     }));
+    if (learning) { lastLanes = []; lastSampleMs = 0; velocities = [] }
+    else { lastLanes = lanes; lastSampleMs = sampleMs }
     if (learning) onClear?.();
     else onSample?.(lanes, poses, sampleMs);
     return {detected:bodies.length, lanes, visible:poses.map(Boolean), depth:poses.map(p => !!p?.depth),
       fingers:poses.map(p => p?.hands.length ?? 0)};
   }
-  return {observe, get poses() { return poses }, clear() { slots = []; poses = []; onClear?.(); }};
+  // Extrapolate the filtered lanes to render time, capped at 50 ms so a
+  // stopped hand never sails past where it actually stopped. Callers pass
+  // their render clock; the default matches Date.now-based sample times.
+  function predict(nowMs) {
+    if (nowMs == null) nowMs = lastSampleMs > 1e12 ? Date.now() : lastSampleMs;
+    const horizon = clamp((nowMs - lastSampleMs) / 1000, 0, .05);
+    if (!horizon) return lastLanes;
+    return lastLanes.map((lane, index) => lane.map(p => {
+      const vx = clamp(velocities[index]?.[p.id]?.vx ?? 0, -4, 4);
+      const vy = clamp(velocities[index]?.[p.id]?.vy ?? 0, -4, 4);
+      return {...p, x:clamp(p.x + vx * horizon, 0, 1), y:clamp(p.y + vy * horizon, 0, 1)};
+    }));
+  }
+  return {observe, predict, get poses() { return poses },
+    clear() { slots = []; poses = []; lastLanes = []; lastSampleMs = 0; velocities = []; onClear?.(); }};
 }
 
 // Give both boards the same sequence without coupling their game state or scores.
@@ -1187,22 +1340,6 @@ function collectSwipes(previous, input, aspect, path, interval) {
   return swipes;
 }
 
-// Filter once per camera sample, independently of display refresh. Small
-// movements settle gradually. A fast swipe reaches the measured point immediately.
-function stabilize(point, last, dt, aspect) {
-  if (!last) return;
-  const distance = Math.hypot((point.x-last.x)*aspect, point.y-last.y);
-  const speed = Math.max(0,distance-.009)/dt;
-  const response = clamp(Math.max(speed/1.1, (distance-.01)/.045), 0, 1);
-  const gain = 1 - Math.exp(-dt/.11)*(1-response);
-  point.x = last.x + (point.x-last.x)*gain;
-  point.y = last.y + (point.y-last.y)*gain;
-  if (point.z != null && last.z != null) {
-    const depthGain = Math.max(gain, Math.min(1, Math.abs(point.z-last.z)*3));
-    point.z = last.z + (point.z-last.z)*depthGain;
-  }
-}
-
 function clearBoardInput(board) {
   board.previous.clear();
   board.previousPalms.clear();
@@ -1218,8 +1355,12 @@ function queueMotion(board, wrists, pose, ms, aspect) {
   const last = board.lastSample;
   const interval = last ? clamp((ms-last.ms)/1000, .012, .15) : 0;
   const palms = pose.hands.map(hand => hand.palm).filter(Boolean);
-  for (const p of wrists) stabilize(p, last?.wrists.find(q => q.id === p.id), interval, aspect);
-  for (const p of palms) stabilize(p, last?.palms.find(q => q.id === p.id), interval, aspect);
+  for (const p of palms) {
+    const previous = last?.palms.find(q => q.id === p.id);
+    const z = p.z;
+    oneEuro(p, previous, interval);
+    if (z != null && previous?.z != null) p.z = previous.z + (z - previous.z) * .5;
+  }
   board.lastSample = {wrists, palms, ms, interval};
   // Keep intermediate turns, including a complete out-and-back between draws.
   if (board.samples.length === 8) {
@@ -1231,8 +1372,12 @@ function queueMotion(board, wrists, pose, ms, aspect) {
 }
 
 function createArcade(games, random = Math.random) {
-  const metadata = ({id,title,description,instructions,duration,background,decorations,bodyTracking,smoothSwipes,roaming,hasModels,courses}) =>
-    ({id,title,description,instructions,duration,background,decorations,bodyTracking,smoothSwipes,roaming,hasModels,courses});
+  const metadata = ({id,title,description,instructions,duration,background,decorations,bodyTracking,smoothSwipes,roaming,hasModels,courses,handTracking}) =>
+    ({id,title,description,instructions,duration,background,decorations,bodyTracking,smoothSwipes,roaming,hasModels,courses,
+      // 'none' skips the hand model entirely, 'palm' runs it every frame for
+      // palm swipes, 'pinch' runs it at half rate. Games that predate the
+      // field keep the old always-on finger tracking.
+      handTracking:['none','palm','pinch'].includes(handTracking) ? handTracking : 'pinch'});
   const catalog = games.map(metadata);
   const builtIn = games.length;
   games = games.slice();
@@ -1313,8 +1458,10 @@ function createArcade(games, random = Math.random) {
       const dt = clamp(seconds, 0, .15);
       remaining = Math.max(0, remaining - dt);
       if (remaining > 0 && dt > 0) {
+        const predicted = tracker.predict();
         boards.forEach(({state, rng, previous, previousPalms, samples}, index) => {
-          const input = index === 0 ? points : secondPoints;
+          const supplied = index === 0 ? points : secondPoints;
+          const input = supplied.length && predicted[index]?.length ? predicted[index] : supplied;
           const hits = ({x, y}, radius) =>
             input.some(p => Math.hypot((p.x - x) * aspect, p.y - y) < radius);
           const pose = tracker.poses[index] ?? null;
@@ -1352,7 +1499,7 @@ return {
   title: 'Star Garden',
   description: 'Reach for glowing seeds. Grow your garden.',
   instructions: 'Hold a hand, finger or mouse over each glowing seed.',
-  duration: 45,
+  duration: 45, handTracking: 'none',
   background: ['#32634c', '#102b2a'],
 
   create(random) {
@@ -1825,7 +1972,7 @@ function drawFlight(s,view,menu=false) {
   return out;
 }
 return {
-  title:'Ion Drift',duration:180,roaming:true,bodyTracking:true,decorations:false,
+  title:'Ion Drift',duration:180,roaming:true,bodyTracking:true,handTracking:'none',decorations:false,
   background:['#090c25','#ec7496'],
   description:'Race the eclipse. Restore three relays and escape through the Ark Gate.',
   instructions:'Raise a hand to shoulder level for takeoff, both to boost. Reach overhead to climb, lean to steer and squat to descend and brake.',
@@ -1862,7 +2009,7 @@ return {
   title: 'Meteor Catch',
   description: 'Catch falling meteors before they slip away.',
   instructions: 'Touch a meteor as it falls to earn five points. They speed up over time!',
-  duration: 30,
+  duration: 30, handTracking: 'none',
   background: ['#383572', '#101430'],
 
   create(random) {
@@ -1924,7 +2071,7 @@ return {
   duration:45,
   background:['#101437','#08304a'],
   decorations:false,
-  bodyTracking:true,
+  bodyTracking:true, handTracking:'pinch',
 
   create() {
     return {time:0,hold:0,pose:null,burst:null};
@@ -2020,7 +2167,7 @@ return {
 {...(() => {
 // A sunset orchard. Sweep through the harvest before it falls into the valley.
 
-const {whole, halves, valley, splitFruit, slicePaths, drawEffects} = harvest3D;
+const {valley, splitFruit, slicePaths, drawEffects} = harvest3D;
 
 const gravity = 1.95;
 function launch(state, random) {
@@ -2029,7 +2176,7 @@ function launch(state, random) {
     const lane = i/(count-1);
     const from = .09 + lane*.82 + (random()-.5)*.09;
     state.objects.push({
-      kind: (state.wave+i)%3, x: from, y: 1.17 + i*.08, z: .32 + random()*.22,
+      kind: (state.wave+i)%6, x: from, y: 1.17 + i*.08, z: .32 + random()*.22,
       vx: (.5-from)*.55 + (random()-.5)*.15, vy: -1.73 - random()*.2, vz: -.34,
       radius: .112, pitch: -.35, yaw: i, roll: lane-.5, spin: 1.3 + random()*1.7
     });
@@ -2055,7 +2202,7 @@ return {
   instructions: 'Sweep either hand or both through the fruit. Reach forward for a wider cut. You can also swipe with touch or mouse.',
   background: ['#6746ac', '#ff9775'],
   decorations: false,
-  smoothSwipes: true,
+  smoothSwipes: true, handTracking: 'palm',
   duration: 45,
 
   create(random) {
@@ -2104,8 +2251,9 @@ return {
     const shapes = valley(state.time, view.aspect);
     const ordered = [...state.objects].sort((a,b) => b.z-a.z);
     for (const obj of ordered) {
-      const mesh = view.mesh((obj.cut ? halves : whole)[obj.kind], obj);
-      shapes.push(mesh);
+      const target = view.project(obj);
+      shapes.push({type:'fruit', kind:obj.kind, cut:!!obj.cut,
+        x:target.x, y:target.y, radius:target.radius, rotation:obj.roll});
     }
     drawEffects(state, view, shapes);
     return shapes;
@@ -2428,7 +2576,7 @@ function announcer() {
 
 return {
   announcer,
-  title:'Tempo Circuit',courses,bodyTracking:true,decorations:false,
+  title:'Tempo Circuit',courses,bodyTracking:true,handTracking:'none',decorations:false,
   description:'Interval training for one or two. Match the coach and complete controlled reps.',
   instructions:'Warm up first. Stand far enough back to show your feet. For two players, stand side by side and stretch both arms out to calibrate.',
   background:['#09152c','#123d47'],duration:duration(courses[0]),
@@ -2453,7 +2601,7 @@ return {
   draw(s,{aspect:a}) {
     const out=[],p=s.stage,c=s.course,m=p.move,ink=p.rest?gold:mint;
     const text=(y,size,str,color)=>out.push(label(.5,y,Math.min(size,a*1.55/Math.max(1,str.length)),str,color));
-    const r=Math.min(.221,a*.29),dual=!!s.pose,center=dual ? .27 : .5;
+    const r=Math.min(.221,a*.29),dual=!s.guided,center=dual ? .27 : .5;
     text(.065,.036,(p.prep?'GET READY':p.rest?'RECOVER':'WORK')+'   /   ROUND '+(1+Math.floor(p.index/c.order.length))+' OF '+c.rounds,ink);
     text(.158,.074,p.rest?'Rest':moves[m]);
     const pulse=(1+Math.cos(s.time*4*Math.PI))/2;
@@ -2471,7 +2619,11 @@ return {
       }
     }
     if(dual) {
-      athlete(out,normalized(s.pose.joints),.73,.478-r*.74,r*1.48,a,blue);
+      // The user's side is a camera panel, always in the same place: the
+      // local feed where the receiver has one, a consistent skeleton where
+      // only landmarks cross the network. No model that flickers in and out.
+      out.push({type:'camera',x:.73,y:.478,width:.44,height:.56,
+        joints:s.pose ? s.pose.joints.map(j => j ? [j.image.x,j.image.y] : null) : []});
       for(const [x,name] of [[.27,'COACH'],[.73,'YOU']])out.push(label(x,.736,Math.min(.031,a*.06),name,blue));
     }
     // Complete a five-rep chain to light all five stars.

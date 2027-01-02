@@ -43,6 +43,9 @@ struct ArcadeView: View {
         beat?.volume = Float(volume)/100
         if beat?.isPlaying == false { beat?.play() }
     }
+    @FocusState private var motionFocus: String?
+    @State private var motionCooldown = Date.distantPast
+    @State private var handUpSince: Date?
     @State private var addingGame = false
     @State private var gameCode = ""
     @State private var importError = false
@@ -92,9 +95,70 @@ struct ArcadeView: View {
         endpoint = u.url?.appendingPathComponent("pose")
         clearPlayers();frame=nil;status="Connecting…"
     }
+    // Motion navigation alongside the remote: point the right hand left or
+    // right to move focus, hold it raised to press the focused button.
+    private func motionNavigate(_ now: Date) {
+        guard fresh, let points = frame?.points, points.count > 16 else { return }
+        let wrist = points[16].confidence >= 0.55 ? points[16]
+            : points[15].confidence >= 0.55 ? points[15] : nil
+        guard let wrist else { handUpSince = nil; return }
+        let game = arcade.games[selection]
+        let items: [String] = playing ? ["end"]
+            : ["next", "add"] + (game.courses?.isEmpty == false ? ["course"] : [])
+                + ["calibrate", "play", "disconnect"]
+        if motionFocus == nil || !items.contains(motionFocus!) {
+            motionFocus = items.first
+        }
+        if now.timeIntervalSince(motionCooldown) > 0.8, wrist.y > 0.3 {
+            let index = items.firstIndex(of: motionFocus!) ?? 0
+            if wrist.x < 0.28 {
+                motionFocus = items[max(0, index - 1)]
+                motionCooldown = now
+            } else if wrist.x > 0.72 {
+                motionFocus = items[min(items.count - 1, index + 1)]
+                motionCooldown = now
+            }
+        }
+        if wrist.y < 0.22 {
+            if handUpSince == nil { handUpSince = now }
+            if let since = handUpSince, now.timeIntervalSince(since) > 0.9 {
+                handUpSince = nil
+                motionCooldown = now
+                activateMotionFocus(game)
+            }
+        } else {
+            handUpSince = nil
+        }
+    }
+    private func activateMotionFocus(_ game: Game) {
+        switch motionFocus {
+        case "next":
+            arcade.reset()
+            selection = (selection + 1) % arcade.games.count
+        case "add":
+            gameCode = ""; importError = false; addingGame = true
+        case "course":
+            if let plans = game.courses, !plans.isEmpty { course = (course + 1) % plans.count }
+        case "calibrate" where fresh:
+            clearPlayers(); calibrating = true
+            status = "Stretch both arms horizontally and hold."
+        case "play" where tracking:
+            calibrating = false; lastTick = Date()
+            arcade.start(game, players: lanes.count, course: course)
+            syncMusic(); say(arcade.round?.voice)
+        case "disconnect":
+            clearPlayers(); endpoint = nil; frame = nil
+            status = "Enter the phone address."
+        case "end":
+            coach.stopSpeaking(at: .immediate); arcade.reset()
+        default:
+            break
+        }
+    }
     private func tick(_ now: Date) {
         let dt = now.timeIntervalSince(lastTick)
         lastTick = now
+        motionNavigate(now)
         guard playing else { return }
         guard tracking else {
             if coach.isSpeaking { coach.stopSpeaking(at: .immediate) }
@@ -133,6 +197,59 @@ struct ArcadeView: View {
         }
     }
 
+    @ViewBuilder private func menuOverlay(_ game: Game) -> some View {
+        VStack(spacing:16) {
+            Text(arcade.failed ? "Game unavailable" : arcade.round?.message ?? game.instructions)
+                .font(.title2.bold()).multilineTextAlignment(.center)
+            HStack {
+                if arcade.games.count > 1 {
+                    Button("Next game · " + arcade.games[(selection + 1) % arcade.games.count].title) {
+                        arcade.reset()
+                        selection = (selection + 1) % arcade.games.count
+                    }.focused($motionFocus, equals: "next")
+                }
+                Button("Add game") {
+                    gameCode = ""
+                    importError = false
+                    addingGame = true
+                }.focused($motionFocus, equals: "add")
+                if arcade.isProject(game.id) {
+                    Button("Remove game") { removingGame = true }
+                }
+            }
+            if let plans = game.courses, !plans.isEmpty {
+                let plan = plans[course % plans.count]
+                Button("Course · \(plan.name) · \(plan.rounds) rounds · \(plan.work)s on / \(plan.rest)s off") {
+                    course = (course + 1) % plans.count
+                }.focused($motionFocus, equals: "course")
+            }
+            Text(status).font(.callout)
+            if endpoint == nil || !fresh {
+                TextField("http://phone-ip:8765/session/",text:$address).frame(maxWidth:900)
+                Button("Connect",action:connect)
+            }
+            HStack {
+                Button("Calibrate") {
+                    clearPlayers()
+                    calibrating = true
+                    status = "Stretch both arms horizontally and hold."
+                }.disabled(!fresh).focused($motionFocus, equals: "calibrate")
+                Button(duo ? "Play together" : "Play") {
+                    calibrating = false
+                    lastTick = Date()
+                    arcade.start(game, players: lanes.count, course: course)
+                    syncMusic()
+                    say(arcade.round?.voice)
+                }.disabled(!tracking).focused($motionFocus, equals: "play")
+                Button("Disconnect") {
+                    clearPlayers()
+                    endpoint = nil
+                    frame = nil
+                    status = "Enter the phone address."
+                }.focused($motionFocus, equals: "disconnect")
+            }
+        }.padding(30)
+    }
     private func receiver(_ game: Game) -> some View {
         VStack(alignment:.leading,spacing:18) {
             HStack {
@@ -160,62 +277,10 @@ struct ArcadeView: View {
                     .onChange(of: g.size) { size in aspect = size.width / max(1, size.height) }
                     if playing && !tracking { Text("Tracking paused — step into view").font(.title2).frame(maxWidth:.infinity,maxHeight:.infinity) }
                 }
-                if !playing {
-                    VStack(spacing:16) {
-                        Text(arcade.failed ? "Game unavailable" : arcade.round?.message ?? game.instructions)
-                            .font(.title2.bold()).multilineTextAlignment(.center)
-                        HStack {
-                            if arcade.games.count > 1 {
-                                Button("Next game · " + arcade.games[(selection + 1) % arcade.games.count].title) {
-                                    arcade.reset()
-                                    selection = (selection + 1) % arcade.games.count
-                                }
-                            }
-                            Button("Add game") {
-                                gameCode = ""
-                                importError = false
-                                addingGame = true
-                            }
-                            if arcade.isProject(game.id) {
-                                Button("Remove game") { removingGame = true }
-                            }
-                        }
-                        if let plans = game.courses, !plans.isEmpty {
-                            let plan = plans[course % plans.count]
-                            Button("Course · "+plan.name+" · "+String(plan.rounds)+" rounds · "+String(plan.work)+"s on / "+String(plan.rest)+"s off") {
-                                course = (course + 1) % plans.count
-                            }
-                        }
-                        Text(status).font(.callout)
-                        if endpoint == nil || !fresh {
-                            TextField("http://phone-ip:8765/session/",text:$address).frame(maxWidth:900)
-                            Button("Connect",action:connect)
-                        }
-                        HStack {
-                            Button("Calibrate") {
-                                clearPlayers()
-                                calibrating = true
-                                status = "Stretch both arms horizontally and hold."
-                            }.disabled(!fresh)
-                            Button(duo ? "Play together" : "Play") {
-                                calibrating = false
-                                lastTick = Date()
-                                arcade.start(game, players: lanes.count, course: course)
-                                syncMusic()
-                                say(arcade.round?.voice)
-                            }.disabled(!tracking)
-                            Button("Disconnect") {
-                                clearPlayers()
-                                endpoint = nil
-                                frame = nil
-                                status = "Enter the phone address."
-                            }
-                        }
-                    }.padding(30)
-                }
+                if !playing { menuOverlay(game) }
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
             HStack {
-                Text(tracking ? String(format:"\(arcade.detail) • %.1f FPS • %lld ms",frame?.fps ?? 0,frame?.inferenceMs ?? 0) : "Waiting for player")
+                Text(tracking ? String(format:"\(arcade.detail) • %.1f FPS • %lld ms%@%@",frame?.fps ?? 0,frame?.inferenceMs ?? 0,frame?.poseMs.map { " (\($0) pose + \(frame?.handMs ?? 0) hand)" } ?? "",frame?.delegate.map { " • " + $0 } ?? "") : "Waiting for player")
                 Spacer()
                 if game.courses != nil {
                     Button(voiceOn ? "Voice on" : "Voice off") {
@@ -227,7 +292,7 @@ struct ArcadeView: View {
                         syncMusic()
                     }
                 }
-                if playing { Button("End round"){coach.stopSpeaking(at: .immediate); arcade.reset()} }
+                if playing { Button("End round"){coach.stopSpeaking(at: .immediate); arcade.reset()}.focused($motionFocus, equals: "end") }
             }.font(.callout)
         }.padding(55)
         .onChange(of:playingMusic) { _ in syncMusic() }
@@ -240,7 +305,16 @@ struct ArcadeView: View {
             while !Task.isCancelled {
                 let start = ProcessInfo.processInfo.systemUptime
                 do {
-                    let (data,res)=try await session.data(from:url)
+                    // Tell the hub what this game needs so it can lock
+                    // capacity and skip the hand model when unused.
+                    var components = URLComponents(url:url, resolvingAgainstBaseURL:false)
+                    let game = arcade.games[selection]
+                    components?.queryItems = [
+                        URLQueryItem(name:"players", value:String(playing ? min(2, max(1, lanes.count)) : 2)),
+                        URLQueryItem(name:"hands", value:playing ? (game.handTracking ?? "pinch") : "none"),
+                        URLQueryItem(name:"bench", value:playing ? "0" : "1")
+                    ]
+                    let (data,res)=try await session.data(from:components?.url ?? url)
                     guard let http=res as? HTTPURLResponse,http.statusCode==200 else { throw URLError(.badServerResponse) }
                     let f=try JSONDecoder().decode(PoseFrame.self,from:data)
                     guard f.version==1 else { throw URLError(.cannotDecodeContentData) }
@@ -282,7 +356,7 @@ struct ArcadeView: View {
     }
 }
 
-private extension Color {
+extension Color {
     init(hex: String) {
         self.init(rgb: Int(hex.dropFirst(), radix: 16) ?? 0)
     }
@@ -294,52 +368,3 @@ private extension Color {
     }
 }
 
-private struct GameCanvas: View {
-    let shapes: [GameShape]
-
-    var body: some View {
-        Canvas { context, size in
-            let h = size.height
-            for shape in shapes {
-                var layer = context
-                if shape.type == .mesh {
-                    for face in shape.faces ?? [] where face.count >= 7 {
-                        var path = Path()
-                        for i in stride(from: 1, to: face.count - 1, by: 2) {
-                            let point = CGPoint(x: face[i] * size.width, y: face[i+1] * h)
-                            if i == 1 { path.move(to: point) } else { path.addLine(to: point) }
-                        }
-                        path.closeSubpath()
-                        let ink = GraphicsContext.Shading.color(Color(rgb: Int(face[0])))
-                        layer.fill(path, with: ink)
-                        layer.stroke(path, with: ink, style: StrokeStyle(lineWidth: 0.85, lineJoin: .round))
-                    }
-                    continue
-                }
-                let color = Color(hex: shape.color ?? "#ffffff")
-                if shape.type == .label {
-                    let text = Text(shape.text ?? "").font(.system(size: (shape.height ?? 0.04) * h, weight: .black))
-                        .foregroundColor(color)
-                    layer.addFilter(.shadow(color: .black, radius: 2, y: 2))
-                    layer.draw(text, at: CGPoint(x: shape.x * size.width, y: shape.y * h))
-                    continue
-                }
-                if let glow = shape.glow { layer.addFilter(.shadow(color: color, radius: glow * h)) }
-                layer.translateBy(x: shape.x * size.width, y: shape.y * h)
-                layer.rotate(by: .radians(shape.rotation ?? 0))
-                let radius = (shape.radius ?? 0) * h
-                if shape.type == .ring {
-                    var arc = Path()
-                    arc.addArc(center: .zero, radius: radius, startAngle: .zero,
-                               endAngle: .degrees(360 * (shape.progress ?? 1)), clockwise: false)
-                    layer.stroke(arc, with: .color(color), lineWidth: h * 0.008)
-                } else {
-                    let width = shape.width.map { $0 * h } ?? 2 * radius
-                    let height = shape.height.map { $0 * h } ?? 2 * radius
-                    let rect = CGRect(x: -width/2, y: -height/2, width: width, height: height)
-                    layer.fill(Path(ellipseIn: rect), with: .color(color))
-                }
-            }
-        }
-    }
-}

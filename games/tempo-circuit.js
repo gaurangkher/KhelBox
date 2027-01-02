@@ -308,7 +308,7 @@ function announcer() {
 
 export default {
   announcer,
-  title:'Tempo Circuit',courses,bodyTracking:true,decorations:false,
+  title:'Tempo Circuit',courses,bodyTracking:true,handTracking:'none',decorations:false,
   description:'Interval training for one or two. Match the coach and complete controlled reps.',
   instructions:'Warm up first. Stand far enough back to show your feet. For two players, stand side by side and stretch both arms out to calibrate.',
   background:['#09152c','#123d47'],duration:duration(courses[0]),
@@ -333,7 +333,7 @@ export default {
   draw(s,{aspect:a}) {
     const out=[],p=s.stage,c=s.course,m=p.move,ink=p.rest?gold:mint;
     const text=(y,size,str,color)=>out.push(label(.5,y,Math.min(size,a*1.55/Math.max(1,str.length)),str,color));
-    const r=Math.min(.221,a*.29),dual=!!s.pose,center=dual ? .27 : .5;
+    const r=Math.min(.221,a*.29),dual=!s.guided,center=dual ? .27 : .5;
     text(.065,.036,(p.prep?'GET READY':p.rest?'RECOVER':'WORK')+'   /   ROUND '+(1+Math.floor(p.index/c.order.length))+' OF '+c.rounds,ink);
     text(.158,.074,p.rest?'Rest':moves[m]);
     const pulse=(1+Math.cos(s.time*4*Math.PI))/2;
@@ -351,7 +351,11 @@ export default {
       }
     }
     if(dual) {
-      athlete(out,normalized(s.pose.joints),.73,.478-r*.74,r*1.48,a,blue);
+      // The user's side is a camera panel, always in the same place: the
+      // local feed where the receiver has one, a consistent skeleton where
+      // only landmarks cross the network. No model that flickers in and out.
+      out.push({type:'camera',x:.73,y:.478,width:.44,height:.56,
+        joints:s.pose ? s.pose.joints.map(j => j ? [j.image.x,j.image.y] : null) : []});
       for(const [x,name] of [[.27,'COACH'],[.73,'YOU']])out.push(label(x,.736,Math.min(.031,a*.06),name,blue));
     }
     // Complete a five-rep chain to light all five stars.

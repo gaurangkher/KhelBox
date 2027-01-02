@@ -26,6 +26,9 @@ struct PoseFrame: Decodable {
     let secondPoints: [Joint]?
     let handPoints: [[Joint]]?
     let imageAspect: Double?
+    let delegate: String?
+    let poseMs: Int?
+    let handMs: Int?
 }
 
 struct Course: Decodable {
@@ -39,15 +42,19 @@ struct Game: Decodable, Identifiable {
     let duration: Double
     let background: [String]
     let bodyTracking: Bool?
+    let handTracking: String?
 }
 
 struct GameShape: Decodable {
-    enum Kind: String, Decodable { case circle, ellipse, ring, mesh, label }
+    enum Kind: String, Decodable { case circle, ellipse, ring, mesh, label, camera, fruit }
     let type: Kind
     let x, y: Double
     let color, text: String?
     let faces: [[Double]]?
     let radius, progress, width, height, rotation, glow: Double?
+    let joints: [[Double]?]?
+    let kind: Int?
+    let cut: Bool?
 }
 
 struct Hand: Decodable {
